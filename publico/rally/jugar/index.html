@@ -3562,6 +3562,15 @@ function caseSpots(stage) {
     if (ground(x, z).surf === 'agua') return false;
     return spots.every(s => Math.hypot(s.x - x, s.z - z) > 55);
   };
+  if (stage.walls) {
+    // en la ciudad hay paredes: los maletines van pegados al cordón, adentro del circuito
+    for (let tries = 0; spots.length < n && tries < 4000; tries++) {
+      const p = world.pts[Math.floor(r() * world.S)], side = r() < 0.5 ? -1 : 1, d = side * (HALF - 0.7);
+      const x = p.x + p.nx * d, z = p.z + p.nz * d;
+      if (spots.every(s => Math.hypot(s.x - x, s.z - z) > 55)) spots.push({ x, z });
+    }
+    return spots;
+  }
   for (let tries = 0; spots.length < n && tries < 4000; tries++) {
     let x, z;
     if (cand.length && tries < 3000) { const o = cand[Math.floor(r() * cand.length)], a = r() * Math.PI * 2, d = o.r + 0.9 + r() * 0.6; x = o.x + Math.cos(a) * d; z = o.z + Math.sin(a) * d; }
@@ -3583,16 +3592,24 @@ function buildCases() {
     const hd = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.02, 6, 12, Math.PI), metal); hd.position.y = 0.22; m.add(hd);
     for (const lx of [-0.2, 0.2]) { const lk = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.17), metal); lk.position.set(lx, 0.15, 0); m.add(lk); }
     const y = ground(s.x, s.z).y; m.position.set(s.x, y + 0.45, s.z); g.add(m);
-    world.cases.push({ i, m, x: s.x, z: s.z, y, ph: Math.random() * 6 });
+    // rayo de luz dorado (solo se ve cuando estás cerca)
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.6, 9, 12, 1, true).translate(0, 4.5, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffcf4a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    beam.position.set(s.x, y, s.z); g.add(beam);
+    world.cases.push({ i, m, beam, x: s.x, z: s.z, y, ph: Math.random() * 6 });
   });
 }
 function updateCases(dt) {
   if (!world.cases) return;
+  let nearD = 1e9, nearC = null;
   for (const c of world.cases) {
     if (!c.m.parent) continue;
     c.ph += dt; c.m.rotation.y += dt * 1.6; c.m.position.y = c.y + 0.5 + Math.sin(c.ph * 2) * 0.08;
+    const dc = Math.hypot(car.x - c.x, car.z - c.z);
+    c.beam.material.opacity = clamp(1 - dc / 60, 0, 1) * (0.28 + Math.sin(c.ph * 3) * 0.08);
+    if (dc < nearD) { nearD = dc; nearC = c; }
     if (Math.hypot(car.x - c.x, car.z - c.z) < 2.6 && (state === 'race' || state === 'finished')) {
-      c.m.parent.remove(c.m); disposeObj(c.m);
+      c.m.parent.remove(c.m); disposeObj(c.m); c.beam.parent.remove(c.beam); disposeObj(c.beam);
       const id = world.stage.id; profile.cases = profile.cases || {}; (profile.cases[id] = profile.cases[id] || []).push(c.i);
       let bonus = CASE_VAL, msg = `💼 ¡MALETÍN! +${fmtMoney(CASE_VAL)}`;
       if (casesGot(id).length >= casesIn(world.stage)) { bonus += CASE_STAGE_BONUS; msg = `💼 ¡TODOS LOS DE ${world.stage.name.toUpperCase()}! +${fmtMoney(CASE_VAL + CASE_STAGE_BONUS)}`; }
@@ -3602,7 +3619,14 @@ function updateCases(dt) {
       copilot(bonus > CASE_VAL ? '¡Increíble! ¡Encontramos todos!' : '¡Un maletín! ¡Plata!', true);
     }
   }
-  const h = $('caseHud'); if (h) h.textContent = `💼 ${casesGot(world.stage.id).length} / ${casesIn(world.stage)} · total ${casesAll()} / ${CASE_TOTAL}`;
+  // detector: a menos de 150 m te dice cuánto falta y para qué lado
+  let det = '';
+  if (nearC && nearD < 150) {
+    const ang = Math.atan2(nearC.x - car.x, nearC.z - car.z) - car.h, a = Math.atan2(Math.sin(ang), Math.cos(ang));
+    const arrow = Math.abs(a) < 0.4 ? '⬆️' : Math.abs(a) > 2.7 ? '⬇️' : a > 0 ? '⬅️' : '➡️';
+    det = ` · 📡 ${arrow} ${Math.round(nearD)} m`;
+  }
+  const h = $('caseHud'); if (h) h.textContent = `💼 ${casesGot(world.stage.id).length} / ${casesIn(world.stage)} · total ${casesAll()} / ${CASE_TOTAL}${det}`;
 }
 // bonos de pilotaje: saltos largos y derrapes
 const stunt = { drift: 0 };
@@ -5188,18 +5212,26 @@ function buildGarage() {
 }
 
 // arma los autos que tenés y los estaciona en los boxes (el elegido va en la plataforma)
+// los autos estacionados quedan guardados ya armados: al cambiar de auto solo se arma el que cambió (antes se armaban todos de nuevo y tardaba)
+const parkCache = new Map();
 function refreshGarageCars() {
-  for (const p of parked) { garageScene.remove(p.group); disposeObj(p.group); }
+  for (const p of parked) garageScene.remove(p.group);
   parked = [];
   const mine = CARS.filter(c => owns('cars', c.id) && c.id !== cfg.car).slice(0, BAYS.length);
   mine.forEach((M, k) => {
-    const t = { group: new THREE.Group(), body: new THREE.Group(), wheels: [] }; t.group.add(t.body);
-    buildCarInto(t, M, getCustom(M.id), false, { hi: true });
-    if (t.parts.dirt) t.parts.dirt.opacity = 0;
-    setCrewVisible(t.group, t.parts, false);   // estacionados: sin nadie adentro
-    const b = BAYS[k]; t.group.position.set(b.x, 0, b.z); t.group.rotation.y = b.ry;
-    t.group.traverse(o => { o.userData.carId = M.id; });
-    garageScene.add(t.group); parked.push({ group: t.group, id: M.id });
+    const spec = getCustom(M.id), sig = JSON.stringify(spec) + '|' + !!cfg.gfx.ultra + '|' + cfg.gfx.shader + '|' + cfg.gfx.tex;
+    let e = parkCache.get(M.id);
+    if (!e || e.sig !== sig) {
+      if (e) disposeObj(e.group);
+      const t = { group: new THREE.Group(), body: new THREE.Group(), wheels: [] }; t.group.add(t.body);
+      buildCarInto(t, M, spec, false, { hi: true });
+      if (t.parts.dirt) t.parts.dirt.opacity = 0;
+      setCrewVisible(t.group, t.parts, false);   // estacionados: sin nadie adentro
+      t.group.traverse(o => { o.userData.carId = M.id; });
+      e = { group: t.group, sig }; parkCache.set(M.id, e);
+    }
+    const b = BAYS[k]; e.group.position.set(b.x, 0, b.z); e.group.rotation.y = b.ry;
+    garageScene.add(e.group); parked.push({ group: e.group, id: M.id });
   });
 }
 // en el garage: el auto elegido gira sobre la plataforma, limpio y con las ruedas derechas
@@ -5372,6 +5404,8 @@ window.__rally = { car, input, cfg, get state() { return state; }, get world() {
   forceRoll(turns = 0.5, dir = 1) { car.flip = null; car.upside = null; rollover(dir); if (car.flip && turns) { car.flip.turns = turns; car.flip.dur = 0.8 + turns * 0.55; } },
   roofGap(dbg) { carGroup.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(carBody); if (dbg) { const L = []; carBody.traverse(o => { if (o.isMesh && o.visible) { const bb = new THREE.Box3().setFromObject(o); L.push([+(bb.min.y - ground(car.x, car.z).y).toFixed(2), o.geometry.type, o.position.toArray().map(v => +v.toFixed(2)).join(","), o.material.color ? o.material.color.getHexString() : ""]); } }); return L.sort((a, c) => a[0] - c[0]).slice(0, 8); } return +(b.min.y - ground(car.x, car.z).y).toFixed(3); },
   setCam(m) { camMode = m; },
+  switchCar(id) { switchCar(id); },
+  teleport(x, z, h) { car.x = x; car.z = z; car.h = h; car.vx = car.vz = car.r = 0; updateCarVisual(0, true); },
   // ¿alguna pieza de adentro se sale por el vidrio o el techo?
   interiorAudit() {
     const st = STYLES[CM.style], up = (CM.lift || 0) + (CM.wheelR - 0.34), W = st.wid, cab = st.cabin; if (!cab || st.open) return 'abierto';

@@ -216,7 +216,7 @@
 
 <div id="toast" style="opacity:0"></div>
 <div id="touch" class="hidden">
-  <div id="tTop"><div class="tb" id="tCam">🎥</div><div class="tb" id="tReset">↺</div><div class="tb" id="tWheelChg">🔧</div><div class="tb" id="tPause">⏸</div></div>
+  <div id="tTop"><div class="tb" id="tCam">🎥</div><div class="tb" id="tReset">↺</div><div class="tb" id="tFoot">🚶</div><div class="tb" id="tWheelChg">🔧</div><div class="tb" id="tPause">⏸</div></div>
   <div class="tb" id="tLeft">◀</div><div class="tb" id="tRight">▶</div>
   <div class="tb" id="tWheel"><svg viewBox="-100 -100 200 200"><circle r="86" fill="none" stroke="#1a1a1a" stroke-width="22"/><circle r="86" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="2"/>
     <path d="M-80,8 L-26,8 L-14,40 L14,40 L26,8 L80,8" fill="none" stroke="#2a2a2a" stroke-width="16" stroke-linejoin="round"/><circle r="22" fill="#2a2a2a"/><rect x="-5" y="-98" width="10" height="22" fill="#ff8a1f"/></svg></div>
@@ -1270,7 +1270,7 @@ function buildWorld(stage) {
       const x = p.x + p.nx * o, z = p.z + p.nz * o, q = roadQuery(x, z);
       if (q && q.dist < HALF + 3 + Math.max(w, d) * 0.75) continue;
       quat.setFromAxisAngle(up, Math.atan2(p.tx, p.tz)); scl.set(w, hh, d); tpos.set(x, terrainH(x, z) - 0.2, z);
-      mtx.compose(tpos, quat, scl); bm.setMatrixAt(bk, mtx); const v = 0.7 + r() * 0.35; bm.setColorAt(bk, srgb(v, v * (0.9 + r() * 0.1), v * (0.85 + r() * 0.15))); bk++;
+      mtx.compose(tpos, quat, scl); bm.setMatrixAt(bk, mtx); (world.blds = world.blds || []).push({ x, z, w, d, ux: p.tz, uz: -p.tx, sx: p.nx * side, sz: p.nz * side }); const v = 0.7 + r() * 0.35; bm.setColorAt(bk, srgb(v, v * (0.9 + r() * 0.1), v * (0.85 + r() * 0.15))); bk++;
     }
     bm.count = bk; bm.receiveShadow = true; group.add(bm);
     // farolas cada 24 m a los dos lados
@@ -1507,6 +1507,22 @@ function profileGeo(pts, depth, bevel, up, arches, by) {
   const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.7, bevelSegments: 2, curveSegments: 12 });
   g.translate(0, 0, -depth / 2); g.rotateY(-Math.PI / 2);
   return g;
+}
+// le saca la "tapa" de arriba a la carrocería donde va el habitáculo (si no, es un bloque macizo y no se ve adentro)
+function cutCabinHole(g, z0, z1, yMin) {
+  const pos = g.attributes.position, uv = g.attributes.uv, P = [], U = [];
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), e1 = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i += 3) {
+    a.fromBufferAttribute(pos, i); b.fromBufferAttribute(pos, i + 1); c.fromBufferAttribute(pos, i + 2);
+    n.subVectors(c, b).cross(e1.subVectors(a, b)).normalize();
+    const zc = (a.z + b.z + c.z) / 3, yc = (a.y + b.y + c.y) / 3;
+    if (n.y > 0.35 && zc > z0 && zc < z1 && yc > yMin) continue;   // pedazo de la tapa: afuera
+    for (const k of [i, i + 1, i + 2]) { P.push(pos.getX(k), pos.getY(k), pos.getZ(k)); if (uv) U.push(uv.getX(k), uv.getY(k)); }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  if (uv) out.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  out.computeVertexNormals(); return out;
 }
 // caño entre dos puntos (jaula antivuelco, barras, etc.)
 function tube(B, mat, a, b, r = 0.025, seg = 6) {
@@ -1917,9 +1933,12 @@ function buildCarInto(t, M, spec, isPlayer, opts = {}) {
   if (st.body) {
     // ---- carrocería con forma (guardabarros recortados alrededor de cada rueda)
     const arches = [{ z: M.A, y: wr, r: wr + 0.08 }, { z: -M.B, y: wr, r: wr + 0.08 }];
-    const bodyGeo = profileGeo(st.body, W - 0.14, 0.07, up, arches, st.by);
+    let bodyGeo = profileGeo(st.body, W - 0.14, 0.07, up, arches, st.by);
+    // agujero del habitáculo: entre la base del parabrisas y la base de la luneta
+    if (st.cabin) bodyGeo = cutCabinHole(bodyGeo, st.cabin[3][0] + 0.06, st.cabin[0][0] - 0.06, st.cabin[0][1] + up - 0.2);
     liveryUV(bodyGeo);
     mats.body = paintMat(0xffffff, spec.paint.finish, liveryTexture(spec, st, up));
+    mats.body.side = THREE.DoubleSide;   // la chapa también se ve de adentro
     const bodyM = new THREE.Mesh(bodyGeo, mats.body); bodyM.castShadow = true; bodyM.receiveShadow = true; B.add(bodyM);
     bodyM.userData = { basePos: bodyGeo.attributes.position.array.slice(), zf: st.body[0][0], zr: st.body[st.body.length - 1][0], seed: Math.random() * 10 };
     parts.dents.push(bodyM);
@@ -2527,9 +2546,11 @@ function physicsStep(dt) {
 
   // dirección (la suspensión rota tira hacia un costado)
   const tf0 = car.tires.map(t => t.lost ? 2.5 : t.flat ? 1 : 0);
-  const maxSteer = 0.62 / (1 + speed * 0.045), target = clamp(input.steer * maxSteer + dmg.susp * 0.06 * car.pull + (tf0[1] - tf0[0]) * 0.05 + (tf0[3] - tf0[2]) * 0.02, -0.7, 0.7);
+  // cuánto dobla: más que antes, y según el largo del auto (los cortos doblan menos, los largos más)
+  const wbK = clamp(0.75 + (L - 2.05) / 1.1 * 0.4, 0.75, 1.15);
+  const maxSteer = 0.8 * wbK / (1 + speed * 0.038), target = clamp(input.steer * maxSteer + dmg.susp * 0.06 * car.pull + (tf0[1] - tf0[0]) * 0.05 + (tf0[3] - tf0[2]) * 0.02, -0.92, 0.92);
   const back = Math.abs(target) < Math.abs(car.steer) || Math.sign(target) !== Math.sign(car.steer);
-  const rate = back ? 4.5 : 2.4;
+  const rate = back ? 3.6 : 1.9;   // girar el volante cuesta (volver al centro es más rápido)
   car.steer += clamp(target - car.steer, -rate * dt, rate * dt);
   const d = car.steer, cd = Math.cos(d), sd = Math.sin(d);
 
@@ -3663,7 +3684,7 @@ function startRace(opts = lastRaceOpts) {
   race = { mode, laps: mode === 'cup' ? opts.cup.laps : mode === 'libre' ? 999 : cfg.rules.laps, cup: opts.cup || null, bonus: 0 };
   raceTime = 0; lapStart = 0; lap = 1; lapTimes = []; cps = [false, false, false]; wrongTimer = 0; finishTimer = 0;
   penalty = 0; penList = []; jumpPending = false; cut = null; dnf = null; playerFinal = null; result = null;
-  cancelWheelChange();
+  cancelWheelChange(); clearFoot();
   resetCarDamage();
   car.spares = 1;
   const oldFlats = carGarage(cfg.car).flats;
@@ -3704,11 +3725,16 @@ function caseSpots(stage) {
     return spots.every(s => Math.hypot(s.x - x, s.z - z) > 55);
   };
   if (stage.walls) {
-    // en la ciudad hay paredes: los maletines van pegados al cordón, adentro del circuito
-    for (let tries = 0; spots.length < n && tries < 4000; tries++) {
-      const p = world.pts[Math.floor(r() * world.S)], side = r() < 0.5 ? -1 : 1, d = side * (HALF - 0.7);
-      const x = p.x + p.nx * d, z = p.z + p.nz * d;
-      if (spots.every(s => Math.hypot(s.x - x, s.z - z) > 55)) spots.push({ x, z });
+    // en la ciudad hay paredes: los maletines están ATRÁS de los edificios (del lado que no da a la pista).
+    // Hay que bajarse del auto (B) e ir a pie
+    const B = world.blds || [];
+    for (let tries = 0; spots.length < n && tries < 4000 && B.length; tries++) {
+      const b = B[Math.floor(r() * B.length)], off = b.w / 2 + 1.2, along = (r() - 0.5) * b.d * 0.6;
+      const x = b.x + b.sx * off + -b.uz * along, z = b.z + b.sz * off + b.ux * along;
+      if (Math.abs(x) > HALFSZ - 40 || Math.abs(z) > HALFSZ - 40) continue;
+      if ((roadQuery(x, z)?.dist ?? 99) < HALF + 8) continue;
+      if (B.some(o => o !== b && Math.abs((x - o.x) * o.ux + (z - o.z) * o.uz) < o.w / 2 + 0.5 && Math.abs((z - o.z) * o.ux - (x - o.x) * o.uz) < o.d / 2 + 0.5)) continue; // no adentro de otra casa
+      if (spots.every(s => Math.hypot(s.x - x, s.z - z) > 45)) spots.push({ x, z });
     }
     return spots;
   }
@@ -3751,11 +3777,12 @@ function buildCases() {
 function updateCases(dt) {
   if (!world.cases) return;
   let nearD = 1e9, nearC = null;
+  const me = foot || car, meH = foot ? foot.h : car.h;   // a pie también los agarrás
   for (const c of world.cases) {
     if (!c.m.parent) continue;
-    const dc = Math.hypot(car.x - c.x, car.z - c.z);
+    const dc = Math.hypot(me.x - c.x, me.z - c.z);
     if (dc < nearD) { nearD = dc; nearC = c; }
-    if (Math.hypot(car.x - c.x, car.z - c.z) < 2.6 && (state === 'race' || state === 'finished')) {
+    if (dc < (foot ? 1.4 : 2.6) && (state === 'race' || state === 'finished')) {
       c.m.parent.remove(c.m); disposeObj(c.m); c.bush.parent.remove(c.bush);
       const id = world.stage.id; profile.cases = profile.cases || {}; (profile.cases[id] = profile.cases[id] || []).push(c.i);
       let bonus = CASE_VAL, msg = `💼 ¡MALETÍN! +${fmtMoney(CASE_VAL)}`;
@@ -3769,7 +3796,7 @@ function updateCases(dt) {
   // detector: recién a menos de 35 m te dice cuánto falta y para qué lado
   let det = '';
   if (nearC && nearD < 35) {
-    const ang = Math.atan2(nearC.x - car.x, nearC.z - car.z) - car.h, a = Math.atan2(Math.sin(ang), Math.cos(ang));
+    const ang = Math.atan2(nearC.x - me.x, nearC.z - me.z) - meH, a = Math.atan2(Math.sin(ang), Math.cos(ang));
     const arrow = Math.abs(a) < 0.4 ? '⬆️' : Math.abs(a) > 2.7 ? '⬇️' : a > 0 ? '⬅️' : '➡️';
     det = ` · 📡 ${arrow} ${Math.round(nearD)} m`;
   }
@@ -3795,6 +3822,7 @@ function penalize(sec, reason) {
   flash(`+${sec} s · ${reason}`, 2, 'small warn');
 }
 function resetToRoad() {
+  clearFoot();
   if (state !== 'race') return;
   if (tut) tut.reset = true;
   if (!cfg.rules.resets) { flash('REINICIO NO PERMITIDO', 1.2, 'small warn'); return; }
@@ -3831,7 +3859,7 @@ function callNote(n) {
 }
 let lastPos = 0;
 function updateRace(dt) {
-  updateCases(dt); updateStunts(dt);
+  updateFoot(dt); updateCases(dt); updateStunts(dt);
   if (state === 'countdown') {
     countdown -= dt;
     const n = Math.ceil(countdown - 0.6);
@@ -4202,15 +4230,117 @@ function updateCrew(dt) {
   if (crew.leaving != null) { crew.leaving += dt; if (crew.leaving > 2.2) removeCrew(); }
 }
 function removeCrew() { if (crew) { scene.remove(crew.g); disposeObj(crew.g); crew = null; } }
+/* ---------- A pie: te bajás del auto y caminás (para buscar maletines donde el auto no llega) ---------- */
+let foot = null; const footIn = { fwd: 0, back: 0, steer: 0, run: false };
+function toggleFoot() {
+  if (foot) {
+    if (Math.hypot(foot.x - car.x, foot.z - car.z) > 5) { toast('Volvé hasta tu auto para subirte (B)'); return; }
+    clearFoot(); flash('🚗 ¡Arriba!', 1, 'small'); return;
+  }
+  if (state !== 'race' || car.change) return;
+  if (car.speed > 1.5 || car.flip || car.upside) { toast('Pará el auto para bajarte'); return; }
+  const P = makeWalker(carParts.mats.suitD, carParts.mats.helmetD, carParts.mats.gloves); scene.add(P.p);
+  const s = Math.sin(car.h), c = Math.cos(car.h), side = carHB.hx + 0.7;
+  foot = { P, x: car.x - c * side, z: car.z + s * side, h: car.h, ph: 0, cam: null };
+  for (const m of carParts.driver) m.visible = false;
+  flash('🚶 A PIE · B para volver al auto · Espacio o Shift para correr', 2.5, 'small');
+}
+function clearFoot() {
+  if (!foot) return;
+  scene.remove(foot.P.p); disposeObj(foot.P.p); foot = null;
+  if (carParts) for (const m of carParts.driver) m.visible = true;
+}
+function updateFoot(dt) {
+  if (!foot) return;
+  if (state !== 'race') { clearFoot(); return; }
+  const f = foot, spd = (footIn.run ? 7.5 : 3.6) * (footIn.fwd - footIn.back * 0.6);
+  f.h -= footIn.steer * 2.8 * dt;
+  let nx = f.x + Math.sin(f.h) * spd * dt, nz = f.z + Math.cos(f.h) * spd * dt;
+  // no atraviesa árboles, piedras ni casas
+  const cx = Math.floor(nx / 10), cz = Math.floor(nz / 10);
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+    const arr = world.trees.get(hkey(cx + i, cz + j)); if (!arr) continue;
+    for (const t of arr) { if (t.dead) continue; const dx = nx - t.x, dz = nz - t.z, d = Math.hypot(dx, dz), min = t.r + 0.3; if (d < min && d > 1e-4) { nx = t.x + dx / d * min; nz = t.z + dz / d * min; } }
+  }
+  // ni las casas (cajas): si quedás adentro, te empuja al lado más cercano
+  for (const b of world.blds || []) {
+    const dx = nx - b.x, dz = nz - b.z; if (Math.abs(dx) > 16 || Math.abs(dz) > 16) continue;
+    const lx = dx * b.ux + dz * b.uz, lz = dz * b.ux - dx * b.uz;   // coordenadas a lo ancho y a lo largo de la casa
+    const hw = b.w / 2 + 0.3, hd = b.d / 2 + 0.3;
+    if (Math.abs(lx) < hw && Math.abs(lz) < hd) {
+      const px = hw - Math.abs(lx), pz = hd - Math.abs(lz);
+      if (px < pz) { const k = Math.sign(lx) * px; nx += b.ux * k; nz += b.uz * k; }
+      else { const k = Math.sign(lz) * pz; nx += -b.uz * k; nz += b.ux * k; }
+    }
+  }
+  // ni a tu auto
+  { const dx = nx - car.x, dz = nz - car.z, d = Math.hypot(dx, dz), min = carHB.hx + 0.35; if (d < min && d > 1e-4) { nx = car.x + dx / d * min; nz = car.z + dz / d * min; } }
+  f.x = clamp(nx, -770, 770); f.z = clamp(nz, -770, 770);
+  const moving = Math.abs(spd) > 0.1; f.ph += (moving ? (footIn.run ? 11 : 7) : 4 * (f.amt || 0)) * dt * Math.sign(spd || 1);
+  const y = ground(f.x, f.z).y;
+  f.amt = lerp(f.amt || 0, moving ? 1 : 0, 1 - Math.exp(-dt * 8));   // arranca y para de a poco
+  f.P.p.position.set(f.x, y, f.z);
+  f.P.p.rotation.y = f.h;
+  f.P.anim(f.ph, f.amt, footIn.run);
+}
 /* ---------- Cambiar la rueda: te bajás, abrís el baúl, sacás gato y auxilio, cambiás la rueda y volvés ---------- */
 function makePerson(suitMat, helmetMat) {
   // el piloto se baja con su buzo y su casco (con visera)
   const P = buildPerson({ shirt: suitMat, pants: suitMat, skin: suitMat, head: helmetMat, shoes: MAT({ color: 0x111111, roughness: 0.6 }) });
   P.hd.scale.setScalar(1.08);
-  const visor = new THREE.Mesh(new THREE.SphereGeometry(0.172, 14, 8, -Math.PI * 0.35, Math.PI * 0.7, Math.PI * 0.35, Math.PI * 0.25), MAT({ color: 0x111111, roughness: 0.15, metalness: 0.5 }));
-  P.hd.add(visor);
+  const visor = new THREE.Mesh(new THREE.SphereGeometry(0.172, 14, 8, Math.PI * 0.15, Math.PI * 0.7, Math.PI * 0.35, Math.PI * 0.25), MAT({ color: 0x111111, roughness: 0.15, metalness: 0.5 }));
+  P.hd.add(visor);   // la visera mira para adelante
   const hands = new THREE.Group(); hands.position.set(0, 1.0, 0.32); P.p.add(hands);
   return { p: P.p, body: P.body, hands, arms: P.arms };
+}
+// piloto a pie con "huesos": cadera → muslo → rodilla → pierna, hombro → brazo → codo → antebrazo, cuello → cabeza
+function makeWalker(suitMat, helmetMat, gloveMat) {
+  const p = new THREE.Group(), shoe = MAT({ color: 0x111111, roughness: 0.6 }), cap = (r, l) => new THREE.CapsuleGeometry(r, l, 4, 10);
+  const mesh = (geo, mat, y, parent) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.castShadow = true; parent.add(m); return m; };
+  const joint = (x, y, z, parent) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };
+  const hips = joint(0, 0.92, 0, p);
+  const torso = joint(0, 0, 0, hips);                     // el torso se inclina desde la cadera
+  mesh(cap(0.17, 0.36), suitMat, 0.27, torso).scale.set(1.15, 1, 0.8);
+  const neck = joint(0, 0.58, 0, torso);
+  mesh(cap(0.06, 0.06), suitMat, 0.04, neck);
+  const head = joint(0, 0.2, 0, neck);
+  mesh(new THREE.SphereGeometry(0.17, 18, 14), helmetMat, 0, head).scale.setScalar(1.08);
+  const visor = new THREE.Mesh(new THREE.SphereGeometry(0.186, 14, 8, Math.PI * 0.15, Math.PI * 0.7, Math.PI * 0.35, Math.PI * 0.25), MAT({ color: 0x111111, roughness: 0.15, metalness: 0.5 })); head.add(visor);
+  const legs = [], arms = [];
+  for (const sd of [-1, 1]) {
+    const hip = joint(sd * 0.1, -0.02, 0, hips);
+    mesh(cap(0.085, 0.28), suitMat, -0.22, hip);
+    const knee = joint(0, -0.44, 0, hip);
+    mesh(cap(0.075, 0.28), suitMat, -0.2, knee);
+    const sh = mesh(new THREE.BoxGeometry(0.12, 0.08, 0.26), shoe, -0.42, knee); sh.position.z = 0.05;
+    legs.push({ hip, knee, sd });
+    const shoulder = joint(sd * 0.25, 0.47, 0, torso);
+    mesh(cap(0.06, 0.2), suitMat, -0.15, shoulder);
+    const elbow = joint(0, -0.3, 0, shoulder);
+    mesh(cap(0.055, 0.18), suitMat, -0.13, elbow);
+    mesh(new THREE.SphereGeometry(0.065, 10, 8), gloveMat || shoe, -0.29, elbow);
+    shoulder.rotation.z = sd * 0.12;                      // brazos un poco separados del cuerpo
+    arms.push({ shoulder, elbow, sd });
+  }
+  // animación: ph = paso, amt = 0 quieto / 1 caminando, run = corriendo
+  const anim = (ph, amt, run) => {
+    const A = amt * (run ? 0.85 : 0.5);
+    for (const L of legs) {
+      const sw = Math.sin(ph + (L.sd > 0 ? Math.PI : 0));
+      L.hip.rotation.x = sw * A;
+      L.knee.rotation.x = Math.max(0, -Math.cos(ph + (L.sd > 0 ? Math.PI : 0))) * A * 1.6;   // dobla la rodilla al levantar la pierna
+    }
+    for (const R of arms) {
+      const sw = Math.sin(ph + (R.sd > 0 ? 0 : Math.PI));   // cada brazo va con la pierna contraria
+      R.shoulder.rotation.x = sw * A * 0.9;
+      R.elbow.rotation.x = -(0.15 + amt * (run ? 1.1 : 0.35));
+    }
+    torso.rotation.x = run && amt ? 0.22 : 0.02;
+    hips.position.y = 0.92 + (amt ? Math.abs(Math.cos(ph)) * (run ? 0.06 : 0.03) : Math.sin(performance.now() / 700) * 0.005);
+    head.rotation.x = run && amt ? -0.18 : 0;              // mira para adelante aunque se incline
+  };
+  anim(0, 0, false);
+  return { p, body: torso, head, anim };
 }
 function makeSpareMesh(wr) {
   const g = new THREE.Group();
@@ -4424,7 +4554,9 @@ function updateCarVisual(dt, snap = false) {
     w.spin.rotation.x += spinV * dt / CM.wheelR;
   }
   if (carParts) {
-    carParts.steering.rotation.z = car.steer * 6;
+    // el volante (y los brazos) giran más despacio que las ruedas: al piloto le cuesta doblar
+    car.steerVis = (car.steerVis || 0) + clamp(car.steer - (car.steerVis || 0), -1.1 * dt, 1.1 * dt);
+    carParts.steering.rotation.z = car.steerVis * 5.5;
     if (carParts.pedals) {
       const P = carParts.pedals;
       P.gas.rotation.x = -car.throttle * 0.45; P.brake.rotation.x = -car.brk * 0.45; P.clutch.rotation.x = car.shiftT > 0 || car.gear === 0 ? -0.45 : 0;
@@ -4523,6 +4655,13 @@ function updateCamera(dt) {
     return;
   }
   if (camera.view && camera.view.enabled) camera.clearViewOffset();
+  if (foot) {
+    const f = foot, y = ground(f.x, f.z).y, tx = f.x - Math.sin(f.h + camYaw) * 4.2, tz = f.z - Math.cos(f.h + camYaw) * 4.2;
+    const ty = Math.max(y + 2.1 + camPitch * 3, ground(tx, tz).y + 0.6);
+    camPos.lerp(new THREE.Vector3(tx, ty, tz), 1 - Math.exp(-dt * 6));
+    camera.position.copy(camPos); camera.lookAt(f.x, y + 1.35, f.z); camera.fov = 60; camera.updateProjectionMatrix();
+    return;
+  }
   if (car.change) {
     const C = car.change, A = carToWorld(C.side * 7.5, -2.5);
     camPos.lerp(_v.set(A[0], car.y + 3.2, A[1]), 1 - Math.exp(-dt * 3)); camera.position.copy(camPos);
@@ -4730,7 +4869,8 @@ addEventListener('keydown', e => {
     return;
   }
   if (e.code === 'KeyC') { camMode = (camMode + 1) % camModes.length; camYaw = camPitch = 0; if (camMode === 5) { orbYaw = car.h + Math.PI * 0.75; orbPitch = 0.35; } }
-  if (e.code === 'KeyR') resetToRoad();
+  if (e.code === 'KeyR') { if (!foot) resetToRoad(); }
+  if (e.code === 'KeyB') toggleFoot();
   if (e.code === 'KeyF') { if (car.change) tapWheel(); else startWheelChange(); }
   if (e.code === 'KeyM') { muted = !muted; if (muted && hasSpeech) speechSynthesis.cancel(); }
   if (e.code === 'KeyV') { cfg.rules.copilot = cfg.rules.copilot === 'voz' ? 'texto' : 'voz'; saveCfg(); flash('COPILOTO: ' + cfg.rules.copilot.toUpperCase(), 1, 'small'); }
@@ -4768,6 +4908,7 @@ function setupTouch() {
   tapBtn('tUp', () => input.up = true); tapBtn('tDown', () => input.down = true);
   tapBtn('tCam', () => dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' })));
   tapBtn('tReset', () => resetToRoad());
+  tapBtn('tFoot', () => toggleFoot());
   tapBtn('tWheelChg', () => { if (car.change) tapWheel(); else startWheelChange(); });
   tapBtn('tPause', () => togglePause());
   // volante: lo agarrás con el dedo y lo girás
@@ -4894,6 +5035,7 @@ function readInput() {
   }
   if (state !== 'race') { fwd = state === 'countdown' ? fwd : 0; back = state === 'finished' ? 1 : 0; if (state === 'finished') steer = 0; }
   if (car.change) { fwd = back = steer = 0; hb = true; } // estás afuera cambiando la rueda
+  if (foot) { footIn.fwd = fwd; footIn.back = back; footIn.steer = steer; footIn.run = hb || keys.has('ShiftLeft') || keys.has('ShiftRight'); fwd = back = steer = 0; hb = true; }
   input.fwd = fwd; input.back = back; input.steer = steer; input.hb = hb || (state === 'finished' && car.speed < 2);
 }
 
@@ -5224,6 +5366,7 @@ addEventListener('pointermove', e => { if (dragX != null) { menuAng -= (e.client
 addEventListener('pointerup', () => { dragX = null; });
 $('tabs').addEventListener('click', e => { const t = e.target.closest('.tab'); if (!t) return; menuTab = t.dataset.t; renderMenu(); });
 function toMenu() {
+  clearFoot();
   if (tut) endTutorial(false, true);
   state = 'menu'; paused = false; if (hasSpeech) speechSynthesis.cancel();
   clearAIs(); lastPos = 0;
@@ -5566,6 +5709,7 @@ window.__rally = { car, input, cfg, get state() { return state; }, get world() {
   roofGap(dbg) { carGroup.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(carBody); if (dbg) { const L = []; carBody.traverse(o => { if (o.isMesh && o.visible) { const bb = new THREE.Box3().setFromObject(o); L.push([+(bb.min.y - ground(car.x, car.z).y).toFixed(2), o.geometry.type, o.position.toArray().map(v => +v.toFixed(2)).join(","), o.material.color ? o.material.color.getHexString() : ""]); } }); return L.sort((a, c) => a[0] - c[0]).slice(0, 8); } return +(b.min.y - ground(car.x, car.z).y).toFixed(3); },
   setCam(m) { camMode = m; },
   switchCar(id) { switchCar(id); },
+  get foot() { return foot; },
   applyGfx() { applyRenderSettings(); },
   sndTest(id) { initAudio(); ENG = ENGINES.find(x => x.id === id); car.rpm = 3000; car.throttle = 1; updateAudio(); return { id: audio.sndId, f: Math.round(audio.o1.frequency.value), wave: (ENG_SND[id] || {}).wave }; },
   teleport(x, z, h) { car.x = x; car.z = z; car.h = h; car.vx = car.vz = car.r = 0; updateCarVisual(0, true); },

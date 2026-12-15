@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rally Polvareda · Descargar</title>
+<meta name="theme-color" content="#0b0a0c">
+<link rel="icon" href="logo.png">
+<style>
+  :root { --nar: #ff7a1a; --nar2: #ffb43a; --rojo: #ff2b3d; --osc: #0b0a0c; --card: rgba(22,18,20,.78); }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; color: #fff; background: var(--osc); overflow-x: hidden; }
+  /* asfalto con granito */
+  body::before { content: ""; position: fixed; inset: 0; z-index: -3; background:
+      radial-gradient(1200px 600px at 80% -10%, rgba(255,90,20,.18), transparent 60%),
+      radial-gradient(900px 500px at -10% 110%, rgba(255,30,50,.16), transparent 60%),
+      repeating-radial-gradient(circle at 30% 40%, rgba(255,255,255,.018) 0 1px, transparent 1px 3px),
+      #0b0a0c; }
+  #polvo { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+  a { color: inherit; }
+
+  /* ---------- neón ---------- */
+  .neon { color: #fff; text-shadow: 0 0 4px #fff, 0 0 10px var(--nar), 0 0 22px var(--nar), 0 0 44px var(--rojo); }
+  .neonR { color: #ffe3e3; text-shadow: 0 0 4px #fff, 0 0 10px var(--rojo), 0 0 26px var(--rojo), 0 0 50px #ff0030; }
+  .flick { animation: flick 6s infinite; }
+  @keyframes flick { 0%, 18%, 22%, 25%, 53%, 57%, 100% { opacity: 1; } 20%, 24%, 55% { opacity: .35; } }
+  .tube { height: 3px; border-radius: 3px; background: linear-gradient(90deg, transparent, var(--rojo), var(--nar), var(--nar2), var(--nar), var(--rojo), transparent); box-shadow: 0 0 12px var(--nar), 0 0 30px var(--rojo); }
+
+  /* ---------- barra de arriba ---------- */
+  nav { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 18px; padding: 10px 22px; background: rgba(10,8,10,.72); backdrop-filter: blur(10px); border-bottom: 1px solid rgba(255,122,26,.25); }
+  nav img { width: 38px; height: 38px; border-radius: 10px; box-shadow: 0 0 12px var(--nar); }
+  nav .brand { font-weight: 900; font-style: italic; letter-spacing: 1px; font-size: 18px; }
+  nav .brand span { color: var(--nar); }
+  nav .links { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+  nav .links a { text-decoration: none; font-size: 13px; font-weight: 700; letter-spacing: 1px; padding: 7px 12px; border-radius: 9px; opacity: .8; transition: .2s; }
+  nav .links a:hover { opacity: 1; background: rgba(255,122,26,.15); box-shadow: inset 0 -2px 0 var(--nar); }
+  @media (max-width: 720px) { nav .links { display: none; } }
+
+  /* ---------- portada ---------- */
+  .hero { position: relative; min-height: calc(100vh - 60px); display: grid; grid-template-columns: 1fr 1.1fr; gap: 50px; align-items: center; max-width: 1180px; margin: 0 auto; padding: 50px 24px 70px; }
+  @media (max-width: 900px) { .hero { grid-template-columns: 1fr; text-align: center; gap: 30px; } }
+  .frame { position: relative; width: min(440px, 82vw); aspect-ratio: 1; margin: 0 auto; border-radius: 30px; padding: 5px; isolation: isolate; }
+  .frame::before { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1; background: conic-gradient(from var(--a, 0deg), var(--rojo), var(--nar), var(--nar2), var(--nar), var(--rojo), #400010, var(--rojo)); animation: girar 5s linear infinite; filter: drop-shadow(0 0 18px var(--nar)) drop-shadow(0 0 40px var(--rojo)); }
+  @property --a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+  @keyframes girar { to { --a: 360deg; } }
+  .frame img { display: block; width: 100%; height: 100%; border-radius: 26px; object-fit: cover; }
+  .frame .tag { position: absolute; top: -14px; right: -12px; background: var(--rojo); color: #fff; font-weight: 900; font-size: 13px; letter-spacing: 2px; padding: 7px 12px; border-radius: 10px; transform: rotate(6deg); box-shadow: 0 0 16px var(--rojo); }
+  .frame .humo { position: absolute; left: 50%; bottom: -30px; width: 120%; height: 90px; transform: translateX(-50%); background: radial-gradient(ellipse at center, rgba(205,150,100,.45), transparent 70%); filter: blur(10px); z-index: -2; animation: humo 3s ease-in-out infinite alternate; }
+  @keyframes humo { to { transform: translateX(-50%) scale(1.15); opacity: .6; } }
+  .live { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; letter-spacing: 3px; color: var(--nar2); border: 1px solid rgba(255,180,58,.4); padding: 6px 12px; border-radius: 30px; background: rgba(255,122,26,.08); }
+  .live i { width: 9px; height: 9px; border-radius: 50%; background: var(--rojo); box-shadow: 0 0 10px var(--rojo); animation: pulso 1.2s infinite; }
+  @keyframes pulso { 50% { transform: scale(.6); opacity: .5; } }
+  h1 { font-size: clamp(46px, 7.5vw, 92px); line-height: .92; font-style: italic; font-weight: 900; margin: 18px 0 10px; letter-spacing: 1px; }
+  h1 .p { display: block; background: linear-gradient(180deg, #ffe08a, var(--nar) 55%, var(--rojo)); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 14px rgba(255,100,30,.7)); }
+  .sub { font-size: 18px; opacity: .85; line-height: 1.5; margin: 0 0 26px; max-width: 560px; }
+  @media (max-width: 900px) { .sub { margin-inline: auto; } }
+  .btns { display: flex; gap: 14px; flex-wrap: wrap; }
+  @media (max-width: 900px) { .btns { justify-content: center; } }
+  .btn { position: relative; overflow: hidden; display: flex; align-items: center; gap: 13px; padding: 15px 22px; border-radius: 15px; text-decoration: none; font-weight: 900; font-size: 17px; min-width: 250px; transition: transform .15s, box-shadow .2s; }
+  .btn i { font-style: normal; font-size: 32px; } .btn small { display: block; font-weight: 600; font-size: 12px; opacity: .8; }
+  .btn::after { content: ""; position: absolute; top: 0; left: -60%; width: 40%; height: 100%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.45), transparent); transform: skewX(-20deg); animation: brillo 3.2s infinite; }
+  @keyframes brillo { 0%, 60% { left: -60%; } 100% { left: 130%; } }
+  .btn:hover { transform: translateY(-3px) scale(1.02); }
+  .pc { background: linear-gradient(135deg, var(--nar2), var(--nar)); color: #1a0d00; box-shadow: 0 0 0 2px rgba(255,180,58,.6), 0 0 24px rgba(255,122,26,.55); }
+  .apk { background: linear-gradient(135deg, #ff5a4f, var(--rojo)); color: #fff; box-shadow: 0 0 0 2px rgba(255,90,90,.6), 0 0 24px rgba(255,43,61,.55); }
+  .web { background: rgba(255,255,255,.05); color: #fff; border: 2px solid var(--nar); box-shadow: 0 0 14px rgba(255,122,26,.35), inset 0 0 14px rgba(255,122,26,.2); }
+  .ver { margin-top: 18px; font-size: 13px; opacity: .6; letter-spacing: 1px; }
+  #lan { margin-top: 10px; font-size: 14px; color: var(--nar2); }
+
+  /* velocímetro */
+  .velo { position: absolute; right: -1%; bottom: 6px; width: 150px; opacity: .9; }
+  @media (max-width: 1100px) { .velo { display: none; } }
+
+  /* ---------- bandera a cuadros + ticker ---------- */
+  .cuadros { height: 26px; background: repeating-conic-gradient(#111 0 25%, #eee 0 50%) 0 0/26px 26px; position: relative; }
+  .cuadros::before, .cuadros::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; background: linear-gradient(90deg, var(--rojo), var(--nar), var(--rojo)); box-shadow: 0 0 14px var(--nar); }
+  .cuadros::before { top: -3px; } .cuadros::after { bottom: -3px; }
+  .ticker { overflow: hidden; white-space: nowrap; background: linear-gradient(90deg, #1a0606, #2a0d03, #1a0606); border-bottom: 1px solid rgba(255,122,26,.3); }
+  .ticker div { display: inline-block; padding: 12px 0; animation: tick 38s linear infinite; font-weight: 900; font-style: italic; letter-spacing: 2px; font-size: 15px; }
+  .ticker span { margin: 0 22px; } .ticker b { color: var(--nar); text-shadow: 0 0 10px var(--nar); }
+  @keyframes tick { to { transform: translateX(-50%); } }
+
+  /* ---------- secciones ---------- */
+  section { max-width: 1180px; margin: 0 auto; padding: 70px 24px; position: relative; }
+  .kick { font-size: 13px; letter-spacing: 4px; font-weight: 800; color: var(--nar); text-transform: uppercase; }
+  h2 { font-size: clamp(30px, 4vw, 44px); font-style: italic; font-weight: 900; margin: 6px 0 26px; }
+  h2 b { color: var(--nar); text-shadow: 0 0 16px rgba(255,122,26,.7); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
+  .card { position: relative; background: var(--card); border: 1px solid rgba(255,122,26,.18); border-radius: 18px; padding: 20px; transition: transform .2s, border-color .2s, box-shadow .2s; overflow: hidden; }
+  .card::before { content: ""; position: absolute; top: 0; left: 18px; right: 18px; height: 2px; background: linear-gradient(90deg, transparent, var(--nar), transparent); opacity: .7; }
+  .card:hover { transform: translateY(-5px); border-color: var(--nar); box-shadow: 0 0 22px rgba(255,122,26,.35), 0 14px 30px rgba(0,0,0,.4); }
+  .card .e { font-size: 38px; filter: drop-shadow(0 0 10px rgba(255,122,26,.6)); }
+  .card h3 { margin: 10px 0 6px; font-size: 19px; } .card p { margin: 0; opacity: .75; line-height: 1.5; }
+
+  /* números */
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; }
+  .stat { text-align: center; padding: 22px 10px; border-radius: 18px; background: linear-gradient(180deg, rgba(255,122,26,.12), rgba(255,43,61,.05)); border: 1px solid rgba(255,122,26,.3); }
+  .stat b { display: block; font-size: 52px; font-weight: 900; font-style: italic; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 13px; letter-spacing: 2px; opacity: .8; font-weight: 700; }
+
+  /* galería */
+  .gal { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+  @media (max-width: 720px) { .gal { grid-template-columns: 1fr; } }
+  .shot { position: relative; border-radius: 18px; overflow: hidden; cursor: zoom-in; border: 2px solid rgba(255,122,26,.35); box-shadow: 0 0 0 rgba(0,0,0,0); transition: .25s; }
+  .shot img { display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover; transition: transform .5s; }
+  .shot:hover { border-color: var(--nar); box-shadow: 0 0 26px rgba(255,122,26,.5), 0 0 60px rgba(255,43,61,.25); }
+  .shot:hover img { transform: scale(1.06); }
+  .shot figcaption { position: absolute; left: 0; right: 0; bottom: 0; padding: 30px 16px 12px; background: linear-gradient(transparent, rgba(0,0,0,.85)); font-weight: 800; letter-spacing: 1px; }
+  .shot figcaption small { display: block; font-weight: 600; opacity: .7; letter-spacing: 0; }
+  .shot .esq { position: absolute; width: 22px; height: 22px; border: 3px solid var(--nar); filter: drop-shadow(0 0 6px var(--nar)); }
+  .shot .esq.a { top: 10px; left: 10px; border-right: 0; border-bottom: 0; } .shot .esq.b { top: 10px; right: 10px; border-left: 0; border-bottom: 0; }
+  #lb { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.9); display: none; align-items: center; justify-content: center; cursor: zoom-out; }
+  #lb img { max-width: 94vw; max-height: 88vh; border-radius: 14px; box-shadow: 0 0 40px var(--nar); }
+
+  /* mapas */
+  .mapas { display: flex; flex-wrap: wrap; gap: 10px; }
+  .mapa { padding: 10px 16px; border-radius: 30px; font-weight: 800; border: 1px solid rgba(255,122,26,.45); background: rgba(255,122,26,.07); transition: .2s; }
+  .mapa:hover { background: var(--nar); color: #1a0d00; box-shadow: 0 0 18px var(--nar); }
+
+  ol { line-height: 1.85; opacity: .9; padding-left: 20px; margin: 8px 0 0; }
+
+  /* Cumbión */
+  .otra { position: relative; isolation: isolate; display: grid; grid-template-columns: auto 1fr auto; gap: 26px; align-items: center; padding: 28px; border-radius: 24px; }
+  .otra::after { content: ""; position: absolute; inset: 0; border-radius: 24px; z-index: -1; background: linear-gradient(120deg, #22070c, #1f0f06 50%, #23061a); }
+  .otra::before { content: ""; position: absolute; inset: -2px; border-radius: 26px; z-index: -2; background: linear-gradient(120deg, var(--rojo), var(--nar), #ff2fa8, var(--rojo)); background-size: 300% 100%; animation: borde 6s linear infinite; filter: drop-shadow(0 0 14px rgba(255,80,60,.6)); }
+  @keyframes borde { to { background-position: 300% 0; } }
+  .otra img { width: 120px; height: 120px; border-radius: 26px; box-shadow: 0 0 22px rgba(255,47,168,.6); animation: bailar 2.4s ease-in-out infinite; }
+  @keyframes bailar { 50% { transform: rotate(-5deg) scale(1.04); } }
+  .otra h3 { margin: 4px 0 6px; font-size: 30px; font-style: italic; font-weight: 900; }
+  .otra p { margin: 0; opacity: .85; line-height: 1.5; }
+  .otra .go { background: linear-gradient(135deg, #ff5fbf, #ff2b6a); color: #fff; box-shadow: 0 0 22px rgba(255,47,140,.6); min-width: 0; }
+  @media (max-width: 760px) { .otra { grid-template-columns: 1fr; text-align: center; } .otra img { margin: 0 auto; } .otra .go { justify-content: center; } }
+
+  footer { text-align: center; padding: 40px 20px 50px; opacity: .65; font-size: 14px; }
+  footer svg { width: 260px; opacity: .5; display: block; margin: 0 auto 14px; }
+
+  /* aparecer al bajar */
+  .rev { opacity: 0; transform: translateY(30px); transition: opacity .7s, transform .7s; }
+  .rev.vis { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .rev { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+<canvas id="polvo"></canvas>
+
+<nav>
+  <img src="logo.png" alt="">
+  <div class="brand">RALLY <span>POLVAREDA</span></div>
+  <div class="links"><a href="#descargar">DESCARGAR</a><a href="#fotos">FOTOS</a><a href="#celular">CELULAR</a><a href="#mapas">MAPAS</a><a href="#instalar">INSTALAR</a><a href="#otra">CUMBIÓN</a></div>
+</nav>
+
+<header class="hero" id="descargar">
+  <div class="frame rev"><div class="humo"></div><img src="logo.png" alt="Rally Polvareda: un buggy rosa saltando al atardecer"><div class="tag">¡NUEVO!</div></div>
+  <div class="rev">
+    <div class="live"><i></i>VERSIÓN 1.0 · YA DISPONIBLE</div>
+    <h1><span class="neon flick">RALLY</span><span class="p">POLVAREDA</span></h1>
+    <p class="sub">Rally en 3D con <b>16 autos</b>, <b>11 mapas</b>, copas, garage para tunear, daños de verdad, saltos, noche con farolas y un copiloto que te canta las curvas.</p>
+    <div class="btns">
+      <a class="btn pc" href="Rally-Polvareda-Instalador.exe" download><i>💻</i><span>Descargar para PC<small>Windows · instalador .exe · 116 MB</small></span></a>
+      <a class="btn apk" href="Rally-Polvareda.apk" download><i>📱</i><span>Descargar para Android<small>APK · 1,5 MB · anda sin internet</small></span></a>
+      <a class="btn web" href="jugar/"><i>🎮</i><span>Jugar ahora<small>en el navegador</small></span></a>
+    </div>
+    <div class="ver">🇦🇷 Hecho en Argentina · gratis · sin publicidad</div>
+    <div id="lan"></div>
+  </div>
+  <svg class="velo" viewBox="0 0 200 200" aria-hidden="true">
+    <defs><linearGradient id="vg" x1="0" x2="1"><stop offset="0" stop-color="#ffb43a"/><stop offset=".6" stop-color="#ff7a1a"/><stop offset="1" stop-color="#ff2b3d"/></linearGradient>
+      <filter id="gl"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+    <circle cx="100" cy="100" r="92" fill="rgba(10,8,10,.7)" stroke="rgba(255,122,26,.4)" stroke-width="2"/>
+    <path d="M38 150 A80 80 0 1 1 162 150" fill="none" stroke="url(#vg)" stroke-width="9" stroke-linecap="round" filter="url(#gl)"/>
+    <g id="marcas" stroke="#fff" stroke-width="2" opacity=".7"></g>
+    <line id="aguja" x1="100" y1="100" x2="100" y2="34" stroke="#ff2b3d" stroke-width="4" stroke-linecap="round" filter="url(#gl)"/>
+    <circle cx="100" cy="100" r="9" fill="#ff7a1a"/>
+    <text id="kmh" x="100" y="148" text-anchor="middle" fill="#fff" font-size="26" font-weight="900" font-style="italic">0</text>
+    <text x="100" y="166" text-anchor="middle" fill="#ffb43a" font-size="11" letter-spacing="2">KM/H</text>
+  </svg>
+</header>
+
+<div class="cuadros"></div>
+<div class="ticker"><div id="tk"></div></div>
+
+<section>
+  <div class="stats rev">
+    <div class="stat"><b class="neon" data-n="16">0</b><span>AUTOS</span></div>
+    <div class="stat"><b class="neon" data-n="11">0</b><span>MAPAS</span></div>
+    <div class="stat"><b class="neon" data-n="12">0</b><span>MOTORES</span></div>
+    <div class="stat"><b class="neon" data-n="11">0</b><span>TURBOS Y COMPRESORES</span></div>
+    <div class="stat"><b class="neon" data-n="11">0</b><span>CAJAS DE CAMBIO</span></div>
+  </div>
+</section>
+
+<section id="fotos">
+  <div class="kick rev">📸 Capturas del juego</div>
+  <h2 class="rev">Así se ve <b>en acción</b></h2>
+  <div class="gal">
+    <figure class="shot rev" style="margin:0"><img src="assets/shot-ciudad.jpg" alt="Circuito del Puerto de noche"><i class="esq a"></i><i class="esq b"></i><figcaption>CIRCUITO DEL PUERTO<small>De noche, con farolas y edificios iluminados</small></figcaption></figure>
+    <figure class="shot rev" style="margin:0"><img src="assets/shot-quebrada.jpg" alt="Quebrada de Humahuaca al atardecer"><i class="esq a"></i><i class="esq b"></i><figcaption>QUEBRADA DE HUMAHUACA<small>Atardecer entre cardones</small></figcaption></figure>
+    <figure class="shot rev" style="margin:0"><img src="assets/shot-selva.jpg" alt="Selva Misionera"><i class="esq a"></i><i class="esq b"></i><figcaption>SELVA MISIONERA<small>¡11.000 árboles!</small></figcaption></figure>
+    <figure class="shot rev" style="margin:0"><img src="assets/shot-cabina.jpg" alt="Cámara de cabina en la nieve"><i class="esq a"></i><i class="esq b"></i><figcaption>CÁMARA DE CABINA<small>Relojes, pedales y palanca que se mueven</small></figcaption></figure>
+  </div>
+</section>
+
+<div class="tube"></div>
+
+<section id="celular">
+  <div class="kick rev">📱 Versión Android</div>
+  <h2 class="rev">En el celular elegís <b>cómo manejar</b></h2>
+  <div class="grid">
+    <div class="card rev"><div class="e">🛞</div><h3>Volante</h3><p>Agarrás el volante con el dedo y lo girás, como en un auto de verdad.</p></div>
+    <div class="card rev"><div class="e">⬅️➡️</div><h3>Flechas</h3><p>Dos botones grandes para doblar a la izquierda y a la derecha.</p></div>
+    <div class="card rev"><div class="e">📲</div><h3>Inclinación</h3><p>Inclinás el celular y el auto dobla. Tocá la barra para centrar.</p></div>
+  </div>
+  <p class="rev" style="opacity:.75;margin-top:16px">Además: acelerador, freno, freno de mano, cambios, cámaras, volver a la ruta y cambiar la rueda. Se cambia en <b>AJUSTES → Controles táctiles</b>.</p>
+</section>
+
+<section>
+  <div class="kick rev">🏁 Todo lo que trae</div>
+  <h2 class="rev">Un rally <b>con todo</b></h2>
+  <div class="grid">
+    <div class="card rev"><div class="e">🚗</div><h3>16 autos</h3><p>Desde un buggy hasta un Grupo B. Motores de hasta 8 litros con turbos y compresores.</p></div>
+    <div class="card rev"><div class="e">🔧</div><h3>Garage y taller</h3><p>Pintura, vinilos, alerones, llantas, altura, camber, separadores y piezas para cada auto.</p></div>
+    <div class="card rev"><div class="e">🏆</div><h3>Copas y equipos</h3><p>Ganás plata en las carreras, competís contra rivales y desbloqueás copas.</p></div>
+    <div class="card rev"><div class="e">🗣️</div><h3>Copilotos con voz</h3><p>Cada copiloto tiene su voz y te canta las curvas: "izquierda 3, larga, cien".</p></div>
+    <div class="card rev"><div class="e">💥</div><h3>Daños y vuelcos</h3><p>Abolladuras, techo aplastado, ruedas que se salen y el público te da vuelta el auto.</p></div>
+    <div class="card rev"><div class="e">🛞</div><h3>Pinchaduras</h3><p>Te bajás, abrís el baúl, sacás el gato y cambiás la rueda vos mismo.</p></div>
+    <div class="card rev"><div class="e">🌙</div><h3>Día, tarde y noche</h3><p>Faros, farolas, ventanas que brillan, polvo, humo y llamas del escape.</p></div>
+    <div class="card rev"><div class="e">🎓</div><h3>Tutorial</h3><p>Una carrera de práctica que te enseña a manejar paso a paso, en PC o en el celular.</p></div>
+  </div>
+</section>
+
+<section id="mapas">
+  <div class="kick rev">🗺️ 11 etapas</div>
+  <h2 class="rev">Recorré <b>todo el país</b></h2>
+  <div class="mapas rev">
+    <span class="mapa">🌲 Bosque Patagónico</span><span class="mapa">🏔️ Cordillera Nevada</span><span class="mapa">⛰️ Sierras de Córdoba</span><span class="mapa">🌴 Selva Misionera</span>
+    <span class="mapa">🌵 Quebrada de Humahuaca</span><span class="mapa">🏖️ Costa Atlántica</span><span class="mapa">🌑 Valle de la Luna</span><span class="mapa">🛣️ Estepa de la Ruta 40</span>
+    <span class="mapa">🏞️ Lagos del Sur</span><span class="mapa">🌃 Circuito del Puerto</span><span class="mapa">🔥 Infierno Verde (7 km)</span>
+  </div>
+</section>
+
+<div class="tube"></div>
+
+<section id="instalar">
+  <div class="kick rev">🔧 Paso a paso</div>
+  <h2 class="rev">Cómo <b>instalarlo</b></h2>
+  <div class="grid">
+    <div class="card rev"><div class="e">💻</div><h3>PC (Windows)</h3><ol><li>Descargá el instalador.</li><li>Si aparece "Windows protegió tu PC", tocá <b>Más información → Ejecutar de todas formas</b>.</li><li>Elegí la carpeta y listo: queda un acceso directo en el escritorio.</li></ol></div>
+    <div class="card rev"><div class="e">📱</div><h3>Android</h3><ol><li>Descargá el APK en el celular.</li><li>Abrilo y, si te lo pide, permití <b>instalar apps desconocidas</b>.</li><li>Abrí <b>Rally Polvareda</b> y elegí volante, flechas o inclinación.</li></ol></div>
+  </div>
+</section>
+
+<section id="otra">
+  <div class="kick rev">✨ De parte del mismo creador</div>
+  <h2 class="rev"><span class="neonR flick">Probá otra aplicación mía</span></h2>
+  <div class="otra rev">
+    <img src="assets/cumbion.png" alt="Ícono de Cumbión">
+    <div><div class="kick" style="color:#ff7ac8">🎹 Música</div><h3>CUMBIÓN</h3><p>El órgano tropical para tocar cumbia en la compu o en el celular, con modo online para jugar 1 contra 1.</p></div>
+    <a class="btn go" id="cumbionLink" href="#"><i>🎶</i><span>Ir a la web de Cumbión<small>descargalo gratis</small></span></a>
+  </div>
+</section>
+
+<footer>
+  <svg viewBox="0 0 260 40" aria-hidden="true"><g fill="#ff7a1a"><g id="huella"></g></g></svg>
+  Rally Polvareda · un juego hecho por Franco 🏁
+</footer>
+
+<div id="lb"><img alt=""></div>
+
+<script>
+  // Web de Cumbión: en internet está en el mismo sitio (la página del rally vive en /rally/); en casa, en el puerto 8585.
+  const EN_INTERNET = location.pathname.startsWith('/rally');
+  const CUMBION_URL = EN_INTERNET ? '/' : location.protocol.startsWith('http') ? `${location.protocol}//${location.hostname}:8585/` : 'http://localhost:8585/';
+  document.getElementById('cumbionLink').href = CUMBION_URL;
+
+  // dirección para el celular en la misma WiFi
+  // si el instalador de PC todavía no está subido al servidor, el botón avisa "próximamente"
+  fetch('Rally-Polvareda-Instalador.exe', { method: 'HEAD' }).then(r => { if (!r.ok) { const b = document.querySelector('.btn.pc'); b.removeAttribute('href'); b.removeAttribute('download'); b.style.opacity = .55; b.style.cursor = 'default'; b.querySelector('small').textContent = 'Windows · ¡muy pronto!'; } }).catch(() => {});
+  if (!EN_INTERNET) fetch('ip').then(r => r.ok ? r.text() : '').then(t => { if (t) document.getElementById('lan').innerHTML = '📶 Desde el celular (misma WiFi): <b>' + t + '</b>'; }).catch(() => {});
+
+  // ticker
+  const items = ['<b>16</b> AUTOS', 'TURBOS Y <b>ANTI-LAG</b>', 'SALTOS Y <b>RAMPAS</b>', 'COPAS Y <b>EQUIPOS</b>', 'NOCHE CON <b>FAROLAS</b>', '<b>11</b> MAPAS', 'DAÑOS Y <b>VUELCOS</b>', 'GARAGE PARA <b>TUNEAR</b>', 'VOLANTE · FLECHAS · <b>INCLINACIÓN</b>', 'COPILOTO CON <b>VOZ</b>'];
+  const row = items.map(t => `<span>🏁 ${t}</span>`).join('');
+  document.getElementById('tk').innerHTML = row + row;
+
+  // marcas del velocímetro y aguja que acelera, cambia y vuelve a acelerar
+  const mk = document.getElementById('marcas');
+  for (let i = 0; i <= 12; i++) { const a = (-225 + i * 22.5) * Math.PI / 180; const r1 = i % 2 ? 66 : 60; mk.insertAdjacentHTML('beforeend', `<line x1="${100 + Math.cos(a) * r1}" y1="${100 + Math.sin(a) * r1}" x2="${100 + Math.cos(a) * 74}" y2="${100 + Math.sin(a) * 74}"/>`); }
+  let v = 0, t0 = performance.now();
+  function velo(now) {
+    const t = ((now - t0) / 1000) % 9;
+    v = t < 6 ? 240 * (1 - Math.exp(-t / 2.2)) - (Math.floor(t / 1.5) % 2 ? 6 : 0) : 240 * Math.exp(-(t - 6) * 1.6);
+    document.getElementById('aguja').setAttribute('transform', `rotate(${-135 + v / 240 * 270} 100 100)`);
+    document.getElementById('kmh').textContent = Math.round(v);
+    requestAnimationFrame(velo);
+  }
+  requestAnimationFrame(velo);
+
+  // huellas de cubiertas en el pie de página
+  const h = document.getElementById('huella');
+  for (let x = 0; x < 260; x += 9) { h.insertAdjacentHTML('beforeend', `<rect x="${x}" y="6" width="5" height="10" rx="1" transform="skewX(-20)"/><rect x="${x}" y="24" width="5" height="10" rx="1" transform="skewX(-20)"/>`); }
+
+  // aparecer al bajar + contar números
+  const io = new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting) return;
+    e.target.classList.add('vis'); io.unobserve(e.target);
+    e.target.querySelectorAll('[data-n]').forEach(b => { const n = +b.dataset.n, s = performance.now(); const f = now => { const k = Math.min(1, (now - s) / 1200); b.textContent = Math.round(n * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); });
+  }), { threshold: 0.15 });
+  document.querySelectorAll('.rev').forEach((el, i) => { el.style.transitionDelay = (i % 4) * 80 + 'ms'; io.observe(el); });
+
+  // ver fotos en grande
+  const lb = document.getElementById('lb');
+  document.querySelectorAll('.shot').forEach(s => s.onclick = () => { lb.querySelector('img').src = s.querySelector('img').src; lb.style.display = 'flex'; });
+  lb.onclick = () => lb.style.display = 'none';
+
+  // ---------- polvo, chispas y humo ----------
+  const cv = document.getElementById('polvo'), g = cv.getContext('2d');
+  const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let W, H, parts = [];
+  const tam = () => { W = cv.width = innerWidth * devicePixelRatio; H = cv.height = innerHeight * devicePixelRatio; };
+  addEventListener('resize', tam); tam();
+  const COL = ['205,150,100', '220,170,120', '180,120,80', '240,190,140'];
+  function nueva(x, y, tipo) {
+    const d = devicePixelRatio;
+    if (tipo === 'chispa') return { x, y, vx: (Math.random() * 2 + 1) * d * 3, vy: (-Math.random() * 2 - 0.5) * d * 2, r: d * (1 + Math.random()), life: 1, dec: 0.02 + Math.random() * 0.02, tipo };
+    return { x, y, vx: (0.3 + Math.random() * 0.9) * d, vy: (-0.15 - Math.random() * 0.45) * d, r: (8 + Math.random() * 38) * d, life: 1, dec: 0.0015 + Math.random() * 0.003, c: COL[Math.random() * COL.length | 0], tipo: 'polvo' };
+  }
+  for (let i = 0; i < 70; i++) { const p = nueva(Math.random() * W, Math.random() * H); p.life = Math.random(); parts.push(p); }
+  let mx = -1, my = -1;
+  addEventListener('pointermove', e => { mx = e.clientX * devicePixelRatio; my = e.clientY * devicePixelRatio; if (Math.random() < 0.35 && parts.length < 260) parts.push(Object.assign(nueva(mx, my), { r: (6 + Math.random() * 14) * devicePixelRatio, dec: 0.01 })); });
+  document.querySelectorAll('.btn').forEach(b => b.addEventListener('pointerenter', e => { for (let i = 0; i < 18; i++) parts.push(nueva(e.clientX * devicePixelRatio, e.clientY * devicePixelRatio, 'chispa')); }));
+  function loop() {
+    g.clearRect(0, 0, W, H);
+    if (parts.length < 120 && Math.random() < 0.5) parts.push(nueva(-40, H * (0.45 + Math.random() * 0.6)));
+    if (Math.random() < 0.04) { const y = H * (0.3 + Math.random() * 0.6); for (let i = 0; i < 6; i++) parts.push(nueva(Math.random() * W * 0.3, y, 'chispa')); }
+    for (const p of parts) {
+      p.x += p.vx; p.y += p.vy; p.life -= p.dec;
+      if (p.tipo === 'chispa') {
+        p.vy += 0.06 * devicePixelRatio;
+        g.strokeStyle = `rgba(255,${120 + Math.random() * 80 | 0},40,${p.life})`; g.lineWidth = p.r; g.shadowColor = '#ff7a1a'; g.shadowBlur = 12;
+        g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - p.vx * 3, p.y - p.vy * 3); g.stroke(); g.shadowBlur = 0;
+      } else {
+        p.r += 0.08 * devicePixelRatio;
+        const a = Math.min(1, p.life * 1.4) * 0.16, gr = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+        gr.addColorStop(0, `rgba(${p.c},${a})`); gr.addColorStop(1, `rgba(${p.c},0)`);
+        g.fillStyle = gr; g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.fill();
+      }
+    }
+    parts = parts.filter(p => p.life > 0 && p.x < W + 80 && p.y > -80 && p.y < H + 80);
+    requestAnimationFrame(loop);
+  }
+  if (!quieto) loop();
+</script>
+</body>
+</html>

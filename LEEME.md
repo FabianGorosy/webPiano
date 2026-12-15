@@ -1,5 +1,8 @@
 # Cumbión en internet (Dokploy)
 
+**Dominio:** `cumbion.109.199.99.184.sslip.io` (gratis: sslip.io apunta solo a la IP del servidor 109.199.99.184).
+El juego se conecta a `wss://cumbion.109.199.99.184.sslip.io/online`.
+
 Un solo servidor Node (sin dependencias) que sirve, en el mismo puerto **3000**:
 
 | Ruta | Qué hace |

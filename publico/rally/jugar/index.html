@@ -68,6 +68,15 @@
   #penTxt { color: #ff6a5a; font-weight: 700; }
   #map { position: absolute; top: 16px; right: 16px; border-radius: 10px; background: rgba(10,12,16,.55); border: 1px solid rgba(255,255,255,.12); }
   #tach { position: absolute; right: 16px; bottom: 16px; }
+  /* barra de cambios: muestra todas las marchas y marca en cuál vas */
+  #gearBar { position: absolute; right: 256px; bottom: 26px; display: flex; flex-direction: column-reverse; gap: 3px; align-items: center; pointer-events: none;
+    background: rgba(10,12,16,.6); border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 6px 5px; }
+  #gearBar b { width: 30px; height: 22px; display: grid; place-items: center; font: 800 14px 'Segoe UI', sans-serif; color: rgba(255,255,255,.35); border-radius: 6px; transition: all .12s; }
+  #gearBar b.on { color: #111; background: #ffcf4a; transform: scale(1.35); box-shadow: 0 0 14px rgba(255,207,74,.8); margin: 3px 0; }
+  #gearBar b.on.r { background: #ff4a3a; color: #fff; box-shadow: 0 0 14px rgba(255,74,58,.8); }
+  #gearBar b.on.n { background: #4ab3ff; box-shadow: 0 0 14px rgba(74,179,255,.8); }
+  #gearBar .lbl { font: 700 8px 'Segoe UI', sans-serif; color: rgba(255,255,255,.5); letter-spacing: 1px; }
+  body.touch #gearBar { transform: scale(.6); transform-origin: top right; top: 6px; bottom: auto; right: 270px; }
   #bl { position: absolute; left: 16px; bottom: 16px; font-size: 13px; }
   #surf { font-size: 18px; font-weight: 800; letter-spacing: 2px; }
   #dmg { position: absolute; left: 16px; bottom: 96px; width: 210px; font-size: 11px; letter-spacing: 1px; }
@@ -186,6 +195,7 @@
   <canvas id="map" width="190" height="190"></canvas>
   <div id="fps" class="hidden"></div>
   <canvas id="tach" width="230" height="230"></canvas>
+  <div id="gearBar"></div>
   <div id="dmg" class="box">
     <div style="opacity:.7;margin-bottom:4px">DAÑOS</div>
     <div class="r"><span>MOTOR</span><div class="bar"><i id="dEng"></i></div></div>
@@ -2071,6 +2081,13 @@ function buildCarInto(t, M, spec, isPlayer, opts = {}) {
       const needle = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.05, 0.002).translate(0, 0.022, 0), MAT({ color: 0xff3a1a, emissive: 0xff3a1a, emissiveIntensity: 1 }));
       needle.position.z = -0.003; face.add(needle); parts.needles.push({ needle, label, max });
     }
+    // pantallita digital arriba de los relojes: muestra en qué cambio vas
+    {
+      const tex = textCanvas(96, 64, () => {}), gm = MAT({ map: tex, keepMap: true, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.9 });
+      const gd = new THREE.Mesh(new THREE.PlaneGeometry(0.075, 0.05), gm); gd.position.set(0.38, st.seat.y + 0.375 + up, sz + 0.6); gd.rotation.set(-0.45, Math.PI, 0); B.add(gd);
+      add(new THREE.BoxGeometry(0.09, 0.064, 0.02), mats.dark, 0.38, st.seat.y + 0.372, sz + 0.612, -0.45, false);
+      parts.gearDisp = { tex, last: '' };
+    }
     // pantalla del medio, consola, columna del volante y espejo retrovisor
     const scr = add(new THREE.PlaneGeometry(0.17, 0.1), MAT({ color: 0x0b1a2a, emissive: 0x2a7fff, emissiveIntensity: 0.6 }), 0, st.seat.y + 0.22, sz + 0.57, 0, false); scr.rotation.set(-0.3, Math.PI, 0);
     add(new THREE.BoxGeometry(0.2, 0.18, 0.55), mats.plastic, 0, st.seat.y - 0.22, sz + 0.25, 0, false);
@@ -2325,6 +2342,9 @@ function buildCar() {
   PC = getCustom(cfg.car);
   buildCarInto(t, CM, { ...PC, driver: profile.driver, cop: COP() }, true);
   wheels = t.wheels; carParts = t.parts; carHB = carHitbox(CM, PC);
+  { // lo más alto y lo más ancho de verdad (barra de luces, alerón, espejos): para que nada se meta en el piso al volcar
+    carGroup.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(carBody);
+    carHB.top = Math.max(carHB.hy, bb.max.y - carGroup.position.y); carHB.wx = Math.max(carHB.hx, (bb.max.x - bb.min.x) / 2); }
   applyCarLights();
   updateDamageVisual();
 }
@@ -2788,9 +2808,10 @@ function impact(v, zone) {
   D.body += amt * 1.2;
   if (zone === 'front') { D.engine += amt; D.susp += amt * 0.4; D.front += amt * 1.5; }
   else if (zone === 'rear') { D.engine += amt * 0.2; D.susp += amt * 0.6; D.rear += amt * 1.5; }
+  else if (zone === 'roll') { D.susp += amt * 0.08; } // al volcar se golpea el techo y el costado, la suspensión casi ni se toca
   else { D.susp += amt * 1.1; }
   // choque brutal: se puede salir una rueda
-  if (v > 15 && Math.random() < (real ? 0.55 : 0.3)) detachWheel(zone === 'front' ? Math.floor(Math.random() * 2) : zone === 'rear' ? 2 + Math.floor(Math.random() * 2) : Math.floor(Math.random() * 4));
+  if (v > 15 && zone !== 'roll' && Math.random() < (real ? 0.55 : 0.3)) detachWheel(zone === 'front' ? Math.floor(Math.random() * 2) : zone === 'rear' ? 2 + Math.floor(Math.random() * 2) : Math.floor(Math.random() * 4));
   for (const k in D) D[k] = Math.min(real ? 1 : 0.9, D[k]);
   if (D.susp > 0 && before.susp === 0) car.pull = Math.random() < 0.5 ? -1 : 1;
   updateDamageVisual();
@@ -3962,9 +3983,12 @@ function cancelWheelChange() {
 
 function rollover(dir) {
   if (car.flip || car.upside || state !== 'race') return;
-  car.flip = { t: 0, dur: 1.3, dir: dir || 1, turns: Math.random() < 0.45 ? 0.5 : 1 };
-  if (cfg.rules.damage !== 'off') { car.dmg.roof = Math.min(1, (car.dmg.roof || 0) + 0.45); updateDamageVisual(); }
-  impact(14, 'side');
+  // cuanto más rápido ibas, más medias vueltas da (de 1 a 6) y más lejos sigue rodando
+  const v = Math.hypot(car.vx, car.vz), maxHalf = clamp(Math.round(v / 7), 1, 6);
+  const halves = clamp(maxHalf - Math.floor(Math.random() * 2), 1, 6), turns = halves / 2;
+  car.flip = { t: 0, dur: 0.8 + turns * 0.55, dir: dir || 1, turns, v0: v };
+  if (cfg.rules.damage !== 'off') { car.dmg.roof = Math.min(1, (car.dmg.roof || 0) + 0.25 + turns * 0.15); updateDamageVisual(); }
+  impact(10 + turns * 2, 'roll');
   if (cfg.gfx.anims) camShake = 1;
   if (COP().id === 'claudio') { flash('¿CÓMO A FONDO, CLAUDIO? 🙃', 3, 'small gold'); say('¿Cómo a fondo, Claudio?', true, 'player'); }
   else { flash('¡VUELCO!', 2, 'warn'); copilot('¡Volcamos! ¡Agarrate!', true); }
@@ -4004,11 +4028,13 @@ function updateCarVisual(dt, snap = false) {
   if (car.flip && dt > 0) {
     const F = car.flip; F.t += dt;
     const p = clamp(F.t / F.dur, 0, 1), e = p * p * (3 - 2 * p);
-    flipAng = F.dir * e * F.turns * Math.PI * 2; flipLift = Math.sin(p * Math.PI) * 1.3;
-    car.vx *= Math.exp(-2.2 * dt); car.vz *= Math.exp(-2.2 * dt); car.r *= Math.exp(-3 * dt);
+    flipAng = F.dir * e * F.turns * Math.PI * 2; flipLift = Math.sin(p * Math.PI) * (0.9 + F.turns * 0.45);
+    // a más vueltas, menos frena: sale despedido más lejos
+    const fr = 2.4 / (1 + F.turns);
+    car.vx *= Math.exp(-fr * dt); car.vz *= Math.exp(-fr * dt); car.r *= Math.exp(-3 * dt);
     if (p >= 1) {
       car.flip = null;
-      if (F.turns < 1) { car.upside = { t: 0, dir: F.dir }; flash('¡QUEDASTE PATAS PARA ARRIBA!', 2, 'small warn'); }
+      if (F.turns % 1 > 0.25) { car.upside = { t: 0, dir: F.dir }; flash('¡QUEDASTE PATAS PARA ARRIBA!', 2, 'small warn'); }
     }
   } else if (car.upside) {
     const U = car.upside; if (dt > 0) U.t += dt;
@@ -4038,8 +4064,8 @@ function updateCarVisual(dt, snap = false) {
   if (flipAng) {
     // esquinas de la carrocería (costados, piso y techo) giradas: ninguna puede quedar abajo del piso
     const sa = Math.sin(flipAng), ca = Math.cos(flipAng), gMin = Math.max(...gys);
-    let low = Infinity; for (const xx of [-carHB.hx, carHB.hx]) for (const yy of [0.15, carHB.hy]) low = Math.min(low, xx * sa + yy * ca);
-    flipLift = Math.max(flipLift, gMin - car.y - low + 0.03);
+    let low = Infinity; const wx = carHB.wx || carHB.hx; for (const xx of [-wx, wx]) for (const yy of [0.15, carHB.top || carHB.hy]) low = Math.min(low, xx * sa + yy * ca);
+    flipLift = Math.max(flipLift, gMin - car.y - low + 0.06);
   }
   carGroup.position.set(car.x, car.y + flipLift + jl, car.z);
   updateContactShadow(gys);
@@ -4076,6 +4102,16 @@ function updateCarVisual(dt, snap = false) {
       if (isAuto()) { const pos = { P: -0.35, R: -0.15, N: 0.05, D: 0.28 }[car.sel || 'D']; L.rotation.set(pos, 0, 0); }
       else if (car.gear === -1) L.rotation.set(0.3, 0, 0.35);
       else { const g = car.gear, col = Math.floor((g - 1) / 2); L.rotation.set(g % 2 ? -0.3 : 0.3, 0, (col - 1) * -0.25); }
+      if (carParts.gearDisp) {
+        const D = carParts.gearDisp, g = isAuto() ? ((car.sel || 'D') === 'D' && !GB.cvt ? 'D' + car.gear : (car.sel || 'D')) : car.gear === -1 ? 'R' : (car.speed < 0.3 && !car.throttle ? 'N' : String(car.gear));
+        const hot = car.rpm > ENG.red * 0.92, k = g + hot;
+        if (k !== D.last) {
+          D.last = k; const c = D.tex.image, x = c.getContext('2d');
+          x.fillStyle = hot ? '#3a0606' : '#05080a'; x.fillRect(0, 0, 96, 64);
+          x.fillStyle = g === 'R' ? '#ff4a3a' : g === 'N' ? '#4ab3ff' : hot ? '#ff3a1a' : '#ffcf4a';
+          x.font = '900 50px Segoe UI'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(g, 48, 35); D.tex.needsUpdate = true;
+        }
+      }
       for (const n of carParts.needles) n.needle.rotation.z = Math.PI * 0.75 - clamp((n.label === 'RPM' ? car.rpm : car.speed * 3.6) / n.max, 0, 1) * Math.PI * 1.5;
     }
     updateArms();
@@ -4294,11 +4330,25 @@ function drawTach() {
   tg.font = '11px Segoe UI'; tg.fillStyle = 'rgba(255,255,255,.6)'; tg.fillText('KM/H', cx, cy + 60);
   const gearTxt = isAuto() ? (car.sel === 'D' || !car.sel ? (GB.cvt ? 'D' : 'D' + car.gear) : car.sel) : car.gear === -1 ? 'R' : (car.speed < 0.3 && !car.throttle ? 'N' : car.gear);
   tg.font = '900 26px Segoe UI'; tg.fillStyle = '#ffcf4a'; tg.fillText(gearTxt, cx, cy - 4);
+  drawGearBar();
   if (ASP.boost > 0) {
     tg.fillStyle = 'rgba(255,255,255,.15)'; tg.fillRect(cx - 40, cy + 72, 80, 6);
     tg.fillStyle = '#4ab3ff'; tg.fillRect(cx - 40, cy + 72, 80 * car.boost, 6);
     tg.fillStyle = 'rgba(255,255,255,.6)'; tg.font = '9px Segoe UI'; tg.fillText(`${ASP.turbo ? 'TURBO' : 'SUPER'} ${(car.boost * ASP.bar).toFixed(1)} / ${ASP.bar} bar`, cx, cy + 86);
   }
+}
+// barra de cambios al lado del velocímetro (solo se redibuja cuando cambia algo)
+let gearBarKey = '';
+function drawGearBar() {
+  const el = $('gearBar'), auto = isAuto(), n = GB.cvt ? 1 : GB.ratios.length;
+  const cur = auto ? (car.sel || 'D') : car.gear === -1 ? 'R' : (car.speed < 0.3 && !car.throttle ? 'N' : String(car.gear));
+  const key = auto + '|' + n + '|' + cur + '|' + car.gear;
+  if (key === gearBarKey) return; gearBarKey = key;
+  const items = auto ? ['D', 'N', 'R', 'P'] : ['R', 'N', ...Array.from({ length: n }, (_, i) => String(i + 1))];
+  el.innerHTML = items.map(g => {
+    const on = g === cur, txt = auto && g === 'D' && on && !GB.cvt ? 'D' + car.gear : g;
+    return `<b class="${on ? 'on' : ''} ${g === 'R' ? 'r' : g === 'N' || g === 'P' ? 'n' : ''}">${txt}</b>`;
+  }).join('') + `<span class="lbl">${auto ? 'AUTO' : 'CAMBIO'}</span>`;
 }
 let fpsAcc = 0, fpsN = 0;
 function updateHUD(dt) {
@@ -5130,7 +5180,7 @@ window.__rally = { car, input, cfg, get state() { return state; }, get world() {
   dbg: { get scene() { return scene; }, get camera() { return camera; }, get renderer() { return renderer; }, aiLoose, aiRoll, ground, buildWorld, STAGES, THREE, roadQuery, terrainH },
   aiWheelGap() { return ais.map(a => { a.group.updateMatrixWorld(true); return a.wheels.map(w => { const p = new THREE.Vector3(); w.pivot.getWorldPosition(p); return +(p.y - (w.wr || a.M.wheelR) - ground(p.x, p.z).y).toFixed(2); }); }); },
   placeCarAt(i, lat = 0) { placeCar(i, lat); },
-  forceRoll(turns = 0.5, dir = 1) { car.flip = null; car.upside = null; rollover(dir); if (car.flip) car.flip.turns = turns; },
+  forceRoll(turns = 0.5, dir = 1) { car.flip = null; car.upside = null; rollover(dir); if (car.flip && turns) { car.flip.turns = turns; car.flip.dur = 0.8 + turns * 0.55; } },
   roofGap(dbg) { carGroup.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(carBody); if (dbg) { const L = []; carBody.traverse(o => { if (o.isMesh && o.visible) { const bb = new THREE.Box3().setFromObject(o); L.push([+(bb.min.y - ground(car.x, car.z).y).toFixed(2), o.geometry.type, o.position.toArray().map(v => +v.toFixed(2)).join(","), o.material.color ? o.material.color.getHexString() : ""]); } }); return L.sort((a, c) => a[0] - c[0]).slice(0, 8); } return +(b.min.y - ground(car.x, car.z).y).toFixed(3); },
   get carState() { return { flip: !!car.flip, upside: !!car.upside, kg: CM.mass + ENG.mass }; },
   wheelGap() { carGroup.updateMatrixWorld(true); return wheels.map(w => { const p = new THREE.Vector3(); w.pivot.getWorldPosition(p); return +(p.y - w.wr - ground(p.x, p.z).y).toFixed(3); }); }, startWheelChange, tapWheel, get change() { return car.change; }, rollover, get crew() { return crew; }, get carHB() { return carHB; },

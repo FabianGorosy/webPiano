@@ -1581,13 +1581,6 @@ function getCustom(carId) {
 let PC = null; // personalización del auto del jugador
 const playerColor = () => PC ? parseInt(PC.paint.c1.slice(1), 16) : COLORS[cfg.color];
 const TEAM_VINYL = { condor: 'rally', pampa: 'franjas', andes: 'damero', tiburon: 'llamas', gaucho: 'retro', yaguar: 'manchas', mulas: 'dividido', tatu: 'camuflaje' };
-function teamSpec(d) {
-  const c1 = hex(d.color), s = defaultCustom(c1), dark = d.color === 0x222428;
-  s.paint.c2 = dark ? '#f2b705' : '#f2f2f2'; s.paint.c3 = dark ? '#111111' : '#111111';
-  s.vinyl = TEAM_VINYL[d.team] || 'rally'; s.sponsors = [SPONSORS[d.num % SPONSORS.length].t]; s.number = d.num;
-  s.banner = (d.teamName || '').toUpperCase().slice(0, 18); s.interior.suit = c1;
-  return s;
-}
 
 // reflejos para la pintura, el cromo y los vidrios
 let envTex = null;
@@ -2328,8 +2321,10 @@ function physicsStep(dt) {
   const stiffF = su ? 1 + (su.stiff - 1) * (sf.dirt ? -0.06 : 0.04) : 1;
   rearCap *= camberF * stiffF;
   const frontCap = mu * Nf * (1 - 0.22 * flatF) * camberF * stiffF;
-  const tf = Math.hypot(FxF, FyF); if (tf > frontCap) { const kk = frontCap / tf; FxF *= kk; FyF *= kk; }
-  const tr = Math.hypot(FxR, FyR); if (tr > rearCap) { const kk = rearCap / tr; FxR *= kk; FyR *= kk; }
+  // (es una elipse: acelerar le saca poco agarre al doblar, así podés seguir acelerando en la curva sin perder tanta velocidad)
+  const ELL = 0.55;
+  const tf = Math.hypot(FxF * ELL, FyF); if (tf > frontCap) { const kk = frontCap / tf; FxF *= kk; FyF *= kk; }
+  const tr = Math.hypot(FxR * ELL, FyR); if (tr > rearCap) { const kk = rearCap / tr; FxR *= kk; FyR *= kk; }
   car.wheelSpin = drive !== 0 && ((CM.front < 1 && tr >= rearCap * 0.98) || (CM.front > 0 && tf >= frontCap * 0.98)) ? 1 : 0;
 
   const Flong = FxF * cd - FyF * sd + FxR - 0.55 * vLong * speed - (30 + rr) * vLong;
@@ -2531,10 +2526,18 @@ function collide() {
       const off = hb.cz + k * hb.hz, ax = a.x + as * off, az = a.z + ac * off;
       const h = boxVsCircle(ax, az, hb.hx); if (!h) continue;
       car.x -= h.nx * h.pen * 0.6; car.z -= h.nz * h.pen * 0.6;
-      const p = world.pts[a.idx]; a.lat = clamp(a.lat + (h.nx * p.nx + h.nz * p.nz) * h.pen * 0.4, -4.5, 4.5);
-      const m2 = a.M.mass, J = bounceCar(h, 1 / m2, 0.3, as * a.v, ac * a.v);
+      if (a.loose) { a.x += h.nx * -h.pen * 0.4; a.z += h.nz * -h.pen * 0.4; }
+      else { const p = world.pts[a.idx]; a.lat = clamp(a.lat - (h.nx * p.nx + h.nz * p.nz) * h.pen * 0.4, -4.5, 4.5); }
+      const m2 = a.M.mass, J = bounceCar(h, 1 / m2, 0.3, a.vx, a.vz);
       if (J > 0) {
-        a.v = Math.max(0, a.v + (h.nx * as + h.nz * ac) * J / m2);
+        // el rival recibe el empujón para el otro lado: si es fuerte, pierde el control (y si es de costado y muy fuerte, vuelca)
+        const dv = J / m2, side = Math.abs(h.nx * ac - h.nz * as);
+        if (dv > 3.2 || (side > 0.6 && dv > 2)) {
+          aiLoose(a, { spin: (Math.random() - 0.5) * dv * 0.5 });
+          a.vx -= h.nx * dv; a.vz -= h.nz * dv;
+          if (side > 0.6 && dv > 7 && Math.random() < 0.55) aiRoll(a, Math.random() < 0.5 ? 1 : -1);
+        } else if (a.loose) { a.vx -= h.nx * dv; a.vz -= h.nz * dv; }
+        else a.v = Math.max(0, a.v - (h.nx * as + h.nz * ac) * dv);
         const vrel = J / (CM.mass + ENG.mass);
         impact(vrel * 1.6, h.zone);
         hitPuncture(vrel, h);
@@ -2922,8 +2925,8 @@ if (!profile.factoryLooks) { for (const id of Object.keys(profile.custom || {}))
 // tu piloto: ropa y voz
 profile.driver = { suit: '#1d3f8a', suit2: '#ff8a1f', helmet: '#ffffff', helmet2: '#d62828', design: 'franja', gloves: '#111111', ...(profile.driver || {}) };
 profile.driver.voice = { vn: -1, pitch: 1, rate: 1.2, ...(profile.driver.voice || {}) };
-// 🎁 regalo: 100 millones (una sola vez)
-if (!profile.gift100m) { profile.money += 100000000; profile.gift100m = true; }
+// 🎁 regalo de 100 millones: solo para las partidas viejas (las de antes de publicar el juego). Un jugador nuevo arranca con $5.000.
+if (!profile.gift100m) { if (!NEW_PLAYER) profile.money += 100000000; profile.gift100m = true; }
 saveProfile();
 profileReady = true;
 { const keepCar = cfg.car; for (const id of profile.cars) { cfg.car = id; applyLoadout(); } cfg.car = keepCar; applyLoadout(); }
@@ -2980,7 +2983,7 @@ function placeCar(i, lat = 0) {
 
 /* ---------- rivales manejados por la computadora ---------- */
 let ais = [];
-function clearAIs() { for (const a of ais) { scene.remove(a.group); disposeObj(a.group); } ais = []; }
+function clearAIs() { for (const a of ais) { scene.remove(a.group); disposeObj(a.group); scene.remove(a.shadow); a.shadow.geometry.dispose(); a.shadow.material.dispose(); } ais = []; }
 const gridSlot = slot => ({ s: -10 - Math.floor(slot / 2) * 9, lat: (slot % 2 ? 1 : -1) * 2.3 });
 function buildField(teamIds, skill) {
   const field = [{ key: 'mate', name: MATE, team: 'yo', teamName: profile.team, color: playerColor(), car: cfg.car, skill: skill * 0.96, num: 7 }];
@@ -2992,41 +2995,235 @@ function buildField(teamIds, skill) {
 function makeAI(d, slot) {
   const M = CARS.find(c => c.id === d.car) || CARS[0];
   const t = { group: new THREE.Group(), body: new THREE.Group(), wheels: [] }; t.group.add(t.body); scene.add(t.group);
-  const spec = d.key === 'mate' ? { ...PC, number: d.num } : teamSpec(d);
+  const spec = randomLook(d);
   buildCarInto(t, M, spec, false);
+  for (const w of t.wheels) w.by = w.pivot.position.y;
   const g = gridSlot(slot);
   const a = { ...d, M, hb: carHitbox(M, spec), group: t.group, wheels: t.wheels, s: g.s, lat: g.lat, laneBias: (Math.random() - 0.5) * 1.4, v: 0, avoidT: 0, avoidSide: 1,
     finished: false, finishTime: null, x: 0, z: 0, y: 0, h: 0, idx: 0, first: true, vert: { y: 0, vy: 0, air: false, lastGy: 0 },
-    accel: 3.6 + 1.4 * (M.powerMul || 1), vtop: 50 * Math.pow(M.powerMul || 1, 0.3) };
+    accel: 3.6 + 1.4 * (M.powerMul || 1), vtop: 50 * Math.pow(M.powerMul || 1, 0.3),
+    // física libre: cuando se equivoca, choca o cae mal, deja de seguir la pista y se mueve solo
+    loose: null, vx: 0, vz: 0, wr: 0, pitch: 0, roll: 0, flip: null, upside: null, mistakeCD: 6 + Math.random() * 10,
+    shadow: aiShadow() };
   placeAI(a, 0);
   return a;
+}
+// un diseño al azar sobre la misma carrocería: colores, vinilo, sponsors, llantas y piezas
+const AI_PAL = ['#f2f2f2', '#111111', '#d62828', '#f2b705', '#1d5fd8', '#22a14a', '#ff8a1f', '#7b2cbf', '#00b4d8', '#ff4fa3', '#c9a227', '#8a6a3a', '#9a9ea5', '#5b1a1a'];
+function randomLook(d) {
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+  const c0 = d.key === 'mate' ? playerColor() : d.color, c1 = typeof c0 === 'number' ? hex(c0) : String(c0);
+  const s = defaultCustom(c1);
+  const others = AI_PAL.filter(c => c !== c1.toLowerCase());
+  s.paint.c2 = pick(others); s.paint.c3 = pick(others.filter(c => c !== s.paint.c2));
+  s.paint.finish = pick(['brillante', 'brillante', 'metal', 'metal', 'mate', 'perlado']);
+  s.vinyl = Math.random() < 0.35 && TEAM_VINYL[d.team] ? TEAM_VINYL[d.team] : pick(VINYLS.map(v => v[0]).filter(v => v !== 'liso'));
+  s.sponsors = shuffle(SPONSORS.map(x => x.t)).slice(0, 1 + Math.floor(Math.random() * 3));
+  s.number = d.num; s.numStyle = pick(['circulo', 'circulo', 'cuadrado', 'sinfondo']);
+  s.banner = (d.teamName || '').toUpperCase().slice(0, 18);
+  Object.assign(s.kit, {
+    bumper: pick(['stock', 'stock', 'deportivo', 'offroad']), spoiler: pick(['auto', 'auto', 'ninguno', 'labio', 'mediano', 'gigante']),
+    hood: pick(['stock', 'stock', 'toma', 'ventilado', 'carbono']), skirts: Math.random() < 0.3, flares: Math.random() < 0.3,
+    lights: pick([0, 2, 4, 4, 6]), flaps: Math.random() < 0.8, exhaust: pick(['simple', 'doble', 'lateral']), height: 'normal',
+  });
+  s.wheels = { style: pick(['rayos6', 'rayos5', 'multi', 'estrella', 'disco']), color: pick(['#c8ccd2', '#222428', '#f2f2f2', '#c9a227', s.paint.c2]), caliper: pick(['#d62828', '#f2b705', '#1d5fd8', '#111111']), tires: 'mixta' };
+  s.glass = pick(['normal', 'oscuro', 'polarizado', 'claro']); s.lamps = Math.random() < 0.4 ? 'amarillo' : 'blanco';
+  s.interior.suit = c1; s.interior.helmet = s.paint.c2;
+  return s;
+}
+// sombrita debajo de cada rival (así se ve apoyado en el piso)
+let aiShadowTex = null;
+function aiShadow() {
+  if (!aiShadowTex) aiShadowTex = textCanvas(128, 128, g => { g.filter = 'blur(10px)'; g.fillStyle = 'rgba(0,0,0,0.85)'; g.beginPath(); g.roundRect(22, 22, 84, 84, 26); g.fill(); });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: aiShadowTex, transparent: true, depthWrite: false, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
+  m.rotation.order = 'YXZ'; m.renderOrder = 2; scene.add(m); return m;
 }
 function trackPos(s, lat) {
   const S = world.S, ds = world.ds, L = S * ds, sm = ((s % L) + L) % L, fi = sm / ds, i = Math.floor(fi) % S, j = (i + 1) % S, f = fi - Math.floor(fi);
   const p = world.pts[i], q = world.pts[j], tx = lerp(p.tx, q.tx, f), tz = lerp(p.tz, q.tz, f);
   return { i, x: lerp(p.x, q.x, f) - tz * lat, z: lerp(p.z, q.z, f) + tx * lat, h: Math.atan2(tx, tz), slope: (q.y - p.y) / ds };
 }
+// altura del piso debajo de cada rueda del rival
+function aiGys(a) { const s = Math.sin(a.h), c = Math.cos(a.h); return a.wheels.map(w => ground(a.x + s * w.z + c * w.x, a.z + c * w.z - s * w.x).y); }
+// acomoda el auto sobre las 4 ruedas (inclinación de adelante/atrás y de costado), vuelcos y sombra
+function aiPose(a, dt) {
+  const gys = aiGys(a), W = a.wheels;
+  let zf = 0, zr = 0, gf = 0, gr = 0, xl = 0, xr = 0, gl = 0, gR = 0, nf = 0, nr = 0, nl = 0, nR = 0;
+  W.forEach((w, i) => { if (w.z > 0) { zf += w.z; gf += gys[i]; nf++; } else { zr += w.z; gr += gys[i]; nr++; } if (w.x > 0) { xl += w.x; gl += gys[i]; nl++; } else { xr += w.x; gR += gys[i]; nR++; } });
+  const pitchT = nf && nr ? (gf / nf - gr / nr) / (zf / nf - zr / nr) : 0, rollT = nl && nR ? (gl / nl - gR / nR) / (xl / nl - xr / nR) : 0;
+  const gy = gys.reduce((x, y) => x + y, 0) / gys.length;
+  let land = 0;
+  if (a.first || dt === 0) { a.vert = { y: gy, vy: 0, air: false, lastGy: gy }; a.first = false; a.pitch = pitchT; a.roll = rollT; }
+  else {
+    land = vertStep(a.vert, gy, dt);
+    if (a.vert.air) { a.pitch = lerp(a.pitch, 0.05, 1 - Math.exp(-dt * 1.5)); a.roll = lerp(a.roll, 0, 1 - Math.exp(-dt * 1.5)); }
+    else { const k = 1 - Math.exp(-dt * 14); a.pitch = lerp(a.pitch, pitchT, k); a.roll = lerp(a.roll, rollT, k); }
+  }
+  a.y = a.vert.y;
+  // vuelco: da vueltas de costado
+  let flipAng = 0, lift = 0;
+  if (a.flip) {
+    const F = a.flip; F.t += dt;
+    const p = clamp(F.t / F.dur, 0, 1), e = p * p * (3 - 2 * p);
+    flipAng = F.dir * e * F.turns * Math.PI * 2; lift = Math.sin(p * Math.PI) * 1.3;
+    if (p >= 1) { a.flip = null; if (a.loose) a.loose.t = 0; if (F.turns < 1) a.upside = { t: 0, dir: F.dir }; }
+  } else if (a.upside) {
+    // patas para arriba: los comisarios lo dan vuelta
+    const U = a.upside; U.t += dt;
+    const p = clamp((U.t - 2.5) / 1.6, 0, 1), e = p * p * (3 - 2 * p), back = Math.PI * (1 - e);
+    flipAng = U.dir * back; lift = 0.9 * back / Math.PI;
+    if (p >= 1) { a.upside = null; if (a.loose) a.loose.t = 0; }
+  }
+  a.group.position.set(a.x, a.y + lift, a.z);
+  a.group.rotation.set(-a.pitch, a.h, a.roll + flipAng, 'YXZ');
+  // cada rueda baja o sube hasta tocar el piso
+  const down = a.flip || a.upside || a.vert.air;
+  W.forEach((w, i) => { const yi = a.y + w.z * a.pitch + w.x * a.roll; w.pivot.position.y = w.by + (down ? -0.08 : clamp(gys[i] - yi, -0.2, 0.15)); });
+  // sombra
+  const s = Math.sin(a.h), c = Math.cos(a.h), hgt = Math.max(0, a.y + lift - gy);
+  a.shadow.position.set(a.x + s * a.hb.cz, gy + 0.05, a.z + c * a.hb.cz); a.shadow.rotation.set(-a.pitch, a.h, a.roll);
+  a.shadow.scale.set(a.hb.hx * 2.25, 1, a.hb.hz * 2.15); a.shadow.material.opacity = 0.55 * clamp(1 - hgt / 2.5, 0, 1);
+  return land;
+}
 function placeAI(a, dt) {
   const tp = trackPos(a.s, a.lat), k = world.kS[tp.i];
   a.x = tp.x; a.z = tp.z; a.idx = tp.i;
   const dirt = SURF[world.pts[tp.i].surf].dirt;
   const drift = clamp(k * a.v * a.v * 0.0035, -0.4, 0.4) * (dirt ? 1 : 0.4);
+  const hPrev = a.h;
   a.h = tp.h + drift;
-  const gy = ground(a.x, a.z).y;
-  if (a.first || dt === 0) { a.vert = { y: gy, vy: 0, air: false, lastGy: gy }; a.first = false; } else vertStep(a.vert, gy, dt);
-  a.y = a.vert.y;
-  a.group.position.set(a.x, a.y, a.z);
-  a.group.rotation.set(a.vert.air ? -0.05 : -Math.atan(tp.slope), a.h, 0, 'YXZ');
+  a.vx = Math.sin(tp.h) * a.v; a.vz = Math.cos(tp.h) * a.v; a.wr = dt > 0 ? angDiff(a.h, hPrev) / dt : 0;
+  const land = aiPose(a, dt);
+  // cae mal de un salto: a veces se le va el auto (y si cae muy fuerte, vuelca)
+  if (land > 7 && state === 'race' && Math.random() < clamp((land - 7) * 0.08, 0, 0.45)) aiLoose(a, { spin: (Math.random() - 0.5) * 2.5, slide: (Math.random() - 0.5) * a.v * 0.3, flip: land > 10 && Math.random() < 0.5 });
   for (const w of a.wheels) { w.spin.rotation.x += a.v * dt / a.M.wheelR; if (w.front) w.pivot.rotation.y = clamp(k * 3 - drift * 1.2, -0.5, 0.5); }
   if (dt > 0 && dirt && a.v > 8 && !a.vert.air && cfg.gfx.particles !== 'off' && Math.random() < 0.3) {
     const s = Math.sin(a.h), c = Math.cos(a.h), sf = SURF[world.pts[tp.i].surf];
     spawnDust(a.x - s * 1.8, a.y + 0.3, a.z - c * 1.8, sf.dust, 1.2, -s * a.v * 0.15, 0.6, -c * a.v * 0.15, 1.5);
   }
 }
+const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+// el rival pierde el control: desde ahora se mueve con física (derrapa, se sale, vuelca)
+function aiLoose(a, o = {}) {
+  if (a.finished && !o.force) return;
+  if (!a.loose) {
+    const s = Math.sin(a.h), c = Math.cos(a.h);
+    a.vx = s * a.v; a.vz = c * a.v;
+    a.loose = { t: 0, slowT: 0 };
+  }
+  a.loose.t = 0; a.loose.slowT = 0;
+  if (o.slide) { a.vx += -Math.cos(a.h) * o.slide; a.vz += Math.sin(a.h) * o.slide; }
+  if (o.spin) a.wr += o.spin;
+  if (o.flip) aiRoll(a, o.flipDir || (Math.random() < 0.5 ? 1 : -1));
+}
+function aiRoll(a, dir) {
+  if (a.flip || a.upside) return;
+  a.flip = { t: 0, dur: 1.3, dir, turns: Math.random() < 0.45 ? 0.5 : 1 };
+  if (!a.loose) aiLoose(a);
+  const d2 = (a.x - car.x) ** 2 + (a.z - car.z) ** 2;
+  if (state === 'race' && d2 < 160 * 160) { flash(`¡VOLCÓ ${a.name.toUpperCase()}!`, 2, 'small warn'); if (d2 < 60 * 60) noiseBurst(0.4, 'lowpass', 300, 0.4); }
+}
+// física libre de un rival suelto (como la de tu auto pero más simple)
+function aiFree(a, dt) {
+  const L0 = a.loose; L0.t += dt;
+  const s = Math.sin(a.h), c = Math.cos(a.h);
+  let vLong = a.vx * s + a.vz * c, vLat = a.vx * -c + a.vz * s;
+  const speed = Math.hypot(a.vx, a.vz), gi = ground(a.x, a.z), sf = SURF[gi.surf], mu = sf.mu * Math.sqrt(a.M.gripMul || 1);
+  const q = gi.q, S = world.S;
+  // qué hace el piloto: primero nada (va de costado), después frena, y cuando para vuelve al camino
+  let drive = 0, steerYaw = 0, onRoadAligned = false;
+  if (q) {
+    const p = world.pts[q.i], tgt = world.pts[(q.i + 7) % S];
+    const want = Math.atan2(tgt.x - a.x, tgt.z - a.z), err = angDiff(want, a.h);
+    const trackErr = angDiff(Math.atan2(p.tx, p.tz), a.h);
+    onRoadAligned = q.dist < HALF - 1 && Math.abs(trackErr) < 0.35;
+    if (L0.t > 0.7 && !a.flip && !a.upside) {
+      if (Math.abs(vLat) > 3 && L0.t < 2.5) drive = -7 * Math.sign(vLong);   // frena mientras derrapa
+      else {
+        const vt = q.dist > HALF ? 7 : 12;
+        // muy torcido (o mirando para atrás): maniobra en dos tiempos, un poco marcha atrás y después adelante
+        if (L0.back == null && Math.abs(err) > 1.9 && Math.abs(vLong) < 3) L0.back = 1.6;
+        if (L0.back > 0) { L0.back -= dt; drive = vLong > -3.5 ? -3.5 : 0; if (L0.back <= 0) L0.back = -1.5; }
+        else { if (L0.back != null && L0.back < 0) { L0.back += dt; if (L0.back >= 0) L0.back = null; } drive = vLong < vt ? 3.5 : -4; }
+        steerYaw = clamp(err * 1.6, -1.1, 1.1) * clamp(Math.abs(vLong) / 3 + 0.15, 0, 1);
+      }
+    }
+  }
+  if (!a.vert.air && !a.flip && !a.upside) {
+    // las cubiertas frenan el deslizamiento de costado (en el pasto/tierra suelta agarra menos)
+    const latA = clamp(-vLat * 6, -mu * G * 0.9, mu * G * 0.9);
+    const drag = (sf.off ? 0.6 : 0.12) * vLong + 0.004 * vLong * speed;
+    const longA = drive - drag;
+    a.vx += (s * longA + -c * latA) * dt; a.vz += (c * longA + s * latA) * dt;
+    const yawT = steerYaw !== 0 ? steerYaw : a.wr * Math.exp(-dt * 2.5);
+    a.wr = lerp(a.wr, yawT, 1 - Math.exp(-dt * (steerYaw !== 0 ? 4 : 1.2)));
+    // vuelca si va muy de costado por el pasto o la tierra suelta
+    if (sf.off && Math.abs(vLat) > 8.5 && speed > 12 && Math.random() < dt * 2.5) aiRoll(a, Math.sign(vLat));
+    if (cfg.gfx.particles !== 'off' && speed > 4 && Math.random() < 0.5) spawnDust(a.x, a.y + 0.3, a.z, (SURF[gi.surf].dust ?? SURF[world.off].dust), 1.4 + Math.abs(vLat) * 0.08, -a.vx * 0.1, 0.8, -a.vz * 0.1, 1.6);
+  } else if (a.flip) { a.vx *= Math.exp(-2.2 * dt); a.vz *= Math.exp(-2.2 * dt); a.wr *= Math.exp(-3 * dt); }
+  else if (a.upside) { a.vx *= Math.exp(-5 * dt); a.vz *= Math.exp(-5 * dt); a.wr *= Math.exp(-5 * dt); }
+  a.x += a.vx * dt; a.z += a.vz * dt; a.h += a.wr * dt;
+  a.v = Math.max(0, a.vx * Math.sin(a.h) + a.vz * Math.cos(a.h));
+  aiHitWorld(a);
+  aiPose(a, dt);
+  for (const w of a.wheels) { w.spin.rotation.x += vLong * dt / a.M.wheelR; if (w.front) w.pivot.rotation.y = clamp(steerYaw * 0.3, -0.5, 0.5); }
+  // progreso en la carrera según dónde quedó
+  if (q) {
+    a.idx = q.i;
+    const Lt = S * world.ds, base = q.i * world.ds;
+    let sNew = Math.floor(a.s / Lt) * Lt + base;
+    if (sNew - a.s > Lt / 2) sNew -= Lt; else if (a.s - sNew > Lt / 2) sNew += Lt;
+    a.s = sNew; a.lat = clamp(q.lat, -6, 6);
+  }
+  // vuelve a manejar normal cuando está en el camino y bien derecho
+  if (onRoadAligned && !a.flip && !a.upside && !a.vert.air && L0.t > 1.5 && Math.abs(vLat) < 2.5) { a.loose = null; a.lat = clamp(q.lat, -3.6, 3.6); a.v = Math.max(3, vLong); }
+  // si se trabó mucho tiempo, los comisarios lo ponen en el camino
+  else if (L0.t > 16) { a.loose = null; a.lat = 0; a.v = 0; a.flip = a.upside = null; a.first = true; }
+}
+// choques del rival suelto contra árboles, piedras, paredes y el borde del mapa
+function aiHitWorld(a) {
+  const cx = Math.floor(a.x / 10), cz = Math.floor(a.z / 10), R = a.hb.hx + 0.3;
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+    const arr = world.trees.get(hkey(cx + i, cz + j)); if (!arr) continue;
+    for (const t of arr) {
+      if (t.dead) continue;
+      const dx = a.x - t.x, dz = a.z - t.z, d = Math.hypot(dx, dz), min = R + t.r;
+      if (d >= min || d < 1e-4) continue;
+      const nx = dx / d, nz = dz / d; a.x += nx * (min - d); a.z += nz * (min - d);
+      const vn = -(a.vx * nx + a.vz * nz);
+      if (vn > 0) {
+        a.vx += nx * vn * 1.3; a.vz += nz * vn * 1.3; a.vx *= 0.7; a.vz *= 0.7; a.wr += (Math.random() - 0.5) * vn * 0.25;
+        if (vn > 10 && Math.random() < 0.5) aiRoll(a, Math.random() < 0.5 ? 1 : -1);
+        const d2 = (a.x - car.x) ** 2 + (a.z - car.z) ** 2; if (vn > 4 && d2 < 50 * 50) noiseBurst(Math.min(0.5, vn * 0.03), 'lowpass', 400, 0.25, 2);
+      }
+    }
+  }
+  if (world.stage.walls) {
+    const q = roadQuery(a.x, a.z);
+    if (q) { const over = Math.abs(q.lat) + a.hb.hx - (HALF + 1.05); if (over > 0) { const p = world.pts[q.i], sg = Math.sign(q.lat) || 1; a.x -= p.nx * sg * over; a.z -= p.nz * sg * over; const vn = (a.vx * p.nx + a.vz * p.nz) * sg; if (vn > 0) { a.vx -= p.nx * sg * vn * 1.3; a.vz -= p.nz * sg * vn * 1.3; a.wr *= 0.6; } } }
+  }
+  const lim = 770;
+  if (Math.abs(a.x) > lim) { a.x = Math.sign(a.x) * lim; a.vx *= -0.3; }
+  if (Math.abs(a.z) > lim) { a.z = Math.sign(a.z) * lim; a.vz *= -0.3; }
+}
+// rivales que se chocan entre ellos
+function aiVsAi() {
+  for (let i = 0; i < ais.length; i++) for (let j = i + 1; j < ais.length; j++) {
+    const A = ais[i], B = ais[j];
+    if (!A.loose && !B.loose) continue;
+    const dx = A.x - B.x, dz = A.z - B.z, d = Math.hypot(dx, dz), min = A.hb.hx + B.hb.hx + 0.3;
+    if (d >= min || d < 1e-4 || Math.abs(A.y - B.y) > 1.6) continue;
+    const nx = dx / d, nz = dz / d, vn = (B.vx - A.vx) * nx + (B.vz - A.vz) * nz;
+    if (vn <= 0) continue;
+    for (const [X, sg] of [[A, 1], [B, -1]]) { if (!X.loose) aiLoose(X, { spin: (Math.random() - 0.5) * vn * 0.2 }); X.vx += nx * sg * vn * 0.6; X.vz += nz * sg * vn * 0.6; X.x += nx * sg * (min - d) / 2; X.z += nz * sg * (min - d) / 2; }
+  }
+}
 function updateAI(dt) {
   if (!ais.length) return;
   const S = world.S, L = S * world.ds, pProg = playerProg();
+  const errRate = { facil: 0.05, medio: 0.035, dificil: 0.02 }[cfg.rules.ai] ?? 0.035;
   for (const a of ais) {
+    if (a.loose) { if (state === 'race' || state === 'finished') aiFree(a, dt); else placeAI(a, 0); continue; }
     if (state === 'race' || state === 'finished') {
       const idx = ((Math.floor(a.s / world.ds) % S) + S) % S;
       let vt = 1e9; for (let k = 0; k <= 8; k += 2) vt = Math.min(vt, world.vprof[(idx + k) % S]);
@@ -3034,7 +3231,7 @@ function updateAI(dt) {
       if (a.finished) vt *= 0.5;
       // ¿hay alguien adelante? → lo esquiva o frena
       let block = null;
-      const others = ais.filter(o => o !== a).map(o => ({ s: o.s, lat: o.lat, v: o.v }));
+      const others = ais.filter(o => o !== a).map(o => ({ s: o.s, lat: o.lat, v: o.loose ? 0 : o.v }));
       if (state === 'race') others.push({ s: pProg, lat: car.lat || 0, v: car.speed });
       for (const o of others) { const gap = o.s - a.s; if (gap > 0 && gap < 14 && Math.abs(o.lat - a.lat) < 2.3 && (!block || gap < block.s - a.s)) block = o; }
       if (block) {
@@ -3049,9 +3246,20 @@ function updateAI(dt) {
       if (a.avoidT > 0) tl = a.avoidSide * 2.9;
       a.lat = lerp(a.lat, clamp(tl, -3.6, 3.6), 1 - Math.exp(-dt * 1.3));
       if (!a.finished && a.s >= race.laps * L) { a.finished = true; a.finishTime = raceTime; }
+      // error del piloto: entra pasado a una curva y se le va el auto hacia afuera
+      a.mistakeCD -= dt;
+      const kNow = world.kS[idx];
+      if (state === 'race' && !a.finished && a.mistakeCD <= 0 && Math.abs(kNow) > 1 / 70 && a.v > 12 && !a.vert.air && Math.random() < dt * errRate * 6 * (1.1 - a.skill * 0.5)) {
+        a.mistakeCD = 25 + Math.random() * 30;
+        const out = Math.sign(kNow);   // hacia afuera de la curva
+        aiLoose(a, { slide: out * a.v * (0.25 + Math.random() * 0.2), spin: -out * (0.6 + Math.random() * 1.2) });
+        a.vx *= 1.08; a.vz *= 1.08;
+        continue;
+      }
     }
     placeAI(a, dt);
   }
+  if (state === 'race' || state === 'finished') aiVsAi();
 }
 function playerProg() {
   const S = world.S, L = S * world.ds, d = car.idx * world.ds;
@@ -4687,6 +4895,9 @@ window.__rally = { car, input, cfg, get state() { return state; }, get world() {
     buildWorld(STAGES[keep]); placeCar(-6);
     return out;
   },
+  dbg: { get scene() { return scene; }, get camera() { return camera; }, get renderer() { return renderer; }, aiLoose, aiRoll, ground, buildWorld, STAGES, THREE, roadQuery, terrainH },
+  aiWheelGap() { return ais.map(a => { a.group.updateMatrixWorld(true); return a.wheels.map(w => { const p = new THREE.Vector3(); w.pivot.getWorldPosition(p); return +(p.y - (w.wr || a.M.wheelR) - ground(p.x, p.z).y).toFixed(2); }); }); },
+  placeCarAt(i, lat = 0) { placeCar(i, lat); },
   wheelGap() { carGroup.updateMatrixWorld(true); return wheels.map(w => { const p = new THREE.Vector3(); w.pivot.getWorldPosition(p); return +(p.y - w.wr - ground(p.x, p.z).y).toFixed(3); }); }, startWheelChange, tapWheel, get change() { return car.change; }, rollover, get crew() { return crew; }, get carHB() { return carHB; },
   // revisión automática: arma todos los autos con todas las piezas y prueba todas las cajas
   audit() {

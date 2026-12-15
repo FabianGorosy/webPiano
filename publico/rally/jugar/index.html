@@ -475,16 +475,20 @@ const DIST_WORDS = { 100: 'cien', 150: 'ciento cincuenta', 200: 'doscientos', 25
 const DEFAULT_CFG = {
   stage: 0, mode: 'tt', cupSel: 'novatos', car: 'halcon', engine: '20', aspir: 'turbo', gearbox: 's6', shift: 'auto', color: 0,
   rules: { laps: 3, damage: 'normal', penalties: true, resets: true, copilot: 'voz', time: 'dia', assist: 'alta', ai: 'medio', punctures: true, offSlow: true },
-  gfx: { res: 1, shadows: 'alta', tex: 'alta', shader: 'pbr', fx: true, anims: true, particles: 'alta', draw: 'media', fps: false, ultra: false, fpsCap: 0, rtx: false },
+  gfx: { res: 'auto', shadows: 'alta', tex: 'alta', shader: 'pbr', fx: true, anims: true, particles: 'alta', draw: 'media', fps: false, ultra: false, fpsCap: 0, rtx: false },
   touch: 'auto', touchCtl: null,
 };
 // en celulares arranca con gráficos más livianos (la primera vez)
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 if (IS_TOUCH && !localStorage.getItem('rallyPolvareda_cfg')) Object.assign(DEFAULT_CFG.gfx, { res: 0.75, shadows: 'baja', tex: 'baja', particles: 'baja', draw: 'cerca', fx: false });
 let cfg;
-try { const s = JSON.parse(localStorage.getItem('rallyPolvareda_cfg')); cfg = { ...DEFAULT_CFG, ...s, rules: { ...DEFAULT_CFG.rules, ...(s?.rules) }, gfx: { ...DEFAULT_CFG.gfx, ...(s?.gfx) } }; }
+try { const s = JSON.parse(localStorage.getItem('rallyPolvareda_cfg')); cfg = { ...DEFAULT_CFG, ...s, rules: { ...DEFAULT_CFG.rules, ...(s?.rules) }, gfx: { ...DEFAULT_CFG.gfx, ...(s?.gfx) } }; if (!cfg.gfx.resAuto1) { cfg.gfx.res = 'auto'; cfg.gfx.resAuto1 = true; } }
 catch { cfg = structuredClone(DEFAULT_CFG); }
 if (!cfg.rules) cfg = structuredClone(DEFAULT_CFG);
+// cuántos Hz tiene la pantalla (se mide contando cuadros al arrancar)
+let screenHz = 60;
+{ let n = 0, t0 = 0; const f = t => { if (!t0) t0 = t; n++; if (t - t0 < 1000) requestAnimationFrame(f); else { const hz = n * 1000 / (t - t0); if (hz < 45) return;   // (pestaña escondida o compu muy ocupada: queda en 60)
+      screenHz = [30, 60, 75, 90, 100, 120, 144, 165, 240, 360].reduce((b, x) => Math.abs(x - hz) < Math.abs(b - hz) ? x : b, 60); } }; requestAnimationFrame(f); }
 const saveCfg = () => {
   // durante el tutorial no se guardan sus reglas de práctica (se guardan las tuyas)
   const c = typeof tut !== 'undefined' && tut ? { ...cfg, stage: tut.backup.stage, rules: { ...cfg.rules, penalties: tut.backup.rules.penalties, laps: tut.backup.rules.laps, resets: tut.backup.rules.resets, damage: tut.backup.rules.damage, time: tut.backup.rules.time } } : cfg;
@@ -548,8 +552,10 @@ gtao.blendIntensity = 0.9; gtao.enabled = false;
 {
   const gtaoRender = gtao.render.bind(gtao), hid = [];
   const see = m => m && (m.transparent || m.alphaTest > 0 || m.depthWrite === false);
+  let list = [], listN = 0;
   gtao.render = function (...a) {
-    this.scene.traverseVisible(o => { if (o.material && (Array.isArray(o.material) ? o.material.some(see) : see(o.material))) hid.push(o); });
+    if (listN++ % 30 === 0) { list = []; this.scene.traverse(o => { if (o.material && (Array.isArray(o.material) ? o.material.some(see) : see(o.material))) list.push(o); }); }
+    for (const o of list) if (o.visible) hid.push(o);
     for (const o of hid) o.visible = false;
     try { gtaoRender(...a); } finally { for (const o of hid) o.visible = true; hid.length = 0; }
   };
@@ -583,8 +589,20 @@ function onResize() {
 }
 addEventListener('resize', onResize);
 
+// resolución automática: si los FPS bajan, dibuja con menos puntos; si sobra, vuelve a subir (para que siempre vaya fluido)
+let dynRes = 1, dynAcc = 0, dynN = 0;
+function updateDynRes(dt) {
+  if (cfg.gfx.res !== 'auto' || state === 'menu' || paused) { dynAcc = dynN = 0; return; }
+  dynAcc += dt; dynN++;
+  if (dynAcc < 1.5) return;
+  const fps = dynN / dynAcc, target = Math.min(55, (cfg.gfx.fpsCap || 60) * 0.92); dynAcc = dynN = 0;
+  let nr = dynRes;
+  if (fps < target - 6) nr = Math.max(0.5, dynRes - (fps < target * 0.7 ? 0.15 : 0.08));
+  else if (fps > target + 3 && dynRes < 1) nr = Math.min(1, dynRes + 0.05);
+  if (Math.abs(nr - dynRes) > 0.01) { dynRes = nr; applyRenderSettings(); }
+}
 function applyRenderSettings() {
-  const g = cfg.gfx, pr = Math.min(devicePixelRatio, 2) * g.res;
+  const g = cfg.gfx, pr = g.res === 'auto' ? Math.min(devicePixelRatio, 1.5) * dynRes : Math.min(devicePixelRatio, 2) * g.res;
   renderer.setPixelRatio(pr); composer.setPixelRatio(pr); onResize();
   const on = g.shadows !== 'off';
   renderer.shadowMap.enabled = on; sun.castShadow = on;
@@ -5172,7 +5190,7 @@ function renderMenu() {
       body.appendChild(chipGroup('Cómo doblar', [{ v: 'volante', label: '🛞 Volante', sub: 'Lo girás con el dedo' }, { v: 'flechas', label: '⬅➡ Flechas', sub: 'Botones izquierda/derecha' }, { v: 'inclinacion', label: '📱 Inclinación', sub: 'Inclinás el celular' }], cfg.touchCtl || 'flechas', v => { pickTouchCtl(v); renderMenu(); }));
       const h = document.createElement('div'); h.className = 'sect'; h.textContent = '🖥 GRÁFICOS'; body.appendChild(h);
     }
-    body.appendChild(chipGroup('Resolución', [{ v: 0.5, label: '50%' }, { v: 0.75, label: '75%' }, { v: 1, label: '100%' }, { v: 1.25, label: '125%' }], cfg.gfx.res, v => gfx('res', v)));
+    body.appendChild(chipGroup('Resolución', [{ v: 'auto', label: '⚡ Auto', sub: 'La ajusta sola para que vaya fluido (recomendado)' }, { v: 0.5, label: '50%' }, { v: 0.75, label: '75%' }, { v: 1, label: '100%' }, { v: 1.25, label: '125%' }], cfg.gfx.res, v => gfx('res', v)));
     body.appendChild(chipGroup('Gráficos ULTRA', [{ v: true, label: '🔥 Sí', sub: 'Pesado: sombritas en los rincones, bordes suaves y todos los autos con el interior completo' }, { v: false, label: 'No' }], cfg.gfx.ultra, v => gfx('ultra', v, true)));
     body.appendChild(chipGroup('RTX', [{ v: true, label: '💎 Sí', sub: 'Reflejos de verdad: la chapa y los vidrios de tu auto reflejan los árboles, el cielo y los otros autos. Pesado' }, { v: false, label: 'No' }], !!cfg.gfx.rtx, v => gfx('rtx', v)));
     body.appendChild(chipGroup('Sombras', [{ v: 'off', label: 'Apagadas' }, { v: 'baja', label: 'Bajas' }, { v: 'alta', label: 'Altas' }, { v: 'ultra', label: 'Ultra' }], cfg.gfx.shadows, v => gfx('shadows', v, true)));
@@ -5183,7 +5201,9 @@ function renderMenu() {
     body.appendChild(chipGroup('Partículas (polvo/humo)', [{ v: 'off', label: 'No' }, { v: 'baja', label: 'Pocas' }, { v: 'alta', label: 'Muchas' }], cfg.gfx.particles, v => gfx('particles', v)));
     body.appendChild(chipGroup('Distancia de visión', [{ v: 'cerca', label: 'Cerca' }, { v: 'media', label: 'Media' }, { v: 'lejos', label: 'Lejos' }], cfg.gfx.draw, v => gfx('draw', v)));
     body.appendChild(chipGroup('Mostrar FPS', onOff, cfg.gfx.fps, v => gfx('fps', v)));
-    body.appendChild(chipGroup('Límite de FPS', [{ v: 0, label: 'Sin límite' }, ...[30, 60, 120, 144, 165, 240, 360, 500, 1000].map(n => ({ v: n, label: String(n) }))], cfg.gfx.fpsCap, v => gfx('fpsCap', v)));
+    // solo los límites que tu pantalla puede mostrar (más FPS que los Hz de la pantalla no se ven y traban)
+    const caps = [30, 60, 75, 90, 120, 144, 165, 240, 360].filter(n => n < screenHz - 3);
+    body.appendChild(chipGroup('Límite de FPS', [{ v: 0, label: `Como la pantalla (${screenHz})`, sub: 'Recomendado: lo más fluido' }, ...caps.map(n => ({ v: n, label: String(n) }))], caps.includes(cfg.gfx.fpsCap) ? cfg.gfx.fpsCap : 0, v => gfx('fpsCap', v)));
   }
   if (menuTab === 'reglas' || menuTab === 'graficos') $('goInfo').textContent = '';
   $('goBtn').textContent = goLabel; $('goBtn').disabled = !goOk; $('goBtn').style.opacity = goOk ? 1 : 0.5;
@@ -5415,13 +5435,18 @@ function cycleCar(d) {
    Bucle principal
    ========================================================= */
 const STEP = 1 / 240;
-let last = performance.now(), acc = 0;
+let last = performance.now(), acc = 0, capNext = 0;
 let photoMode = false;
 function frame(now) {
   requestAnimationFrame(frame);
   if (photoMode) { last = now; return; }
   // límite de FPS: si todavía no pasó el tiempo de un cuadro, no dibuja
-  if (cfg.gfx.fpsCap && now - last < 1000 / cfg.gfx.fpsCap - 0.25) return;
+  // límite de FPS parejo: cada cuadro tiene su turno fijo (sin acumular atrasos)
+  if (cfg.gfx.fpsCap && cfg.gfx.fpsCap < screenHz - 3) {
+    const iv = 1000 / cfg.gfx.fpsCap;
+    if (now < capNext - 2) return;
+    capNext = Math.max(capNext + iv, now + iv * 0.5);
+  }
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (!paused) {
     readInput();
@@ -5448,6 +5473,7 @@ function frame(now) {
   updateHUD(dt);
   updateAudio();
   updateRTX();
+  updateDynRes(dt);
   if (cfg.gfx.fx) {
     speedPass.uniforms.speed.value = state === 'menu' ? 0 : clamp((car.speed * 3.6 - 80) / 100, 0, 1);
     speedPass.uniforms.dmg.value = cfg.rules.damage === 'off' ? 0 : car.dmg.engine;

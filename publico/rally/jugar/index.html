@@ -2590,9 +2590,10 @@ function physicsStep(dt) {
   else { const dN = mass * car.axLong * CM.cg / L; Nf = Math.max(0.15 * W, W * B / L - dN); Nr = Math.max(0.15 * W, W * A / L + dN); }
   const fl = car.tires.map(t => t.lost ? 1.8 : t.flat ? 1 : 0), flatF = fl[0] + fl[1], flatR = fl[2] + fl[3];
 
-  // ayuda de manejo: control de tracción (no deja que las ruedas patinen al acelerar)
+  // ayuda de manejo: ya NO corta el acelerador (con cualquier ayuda acelerás tan rápido como "Sin ayuda");
+  // solo frena el motor en marcha atrás para que no se cruce. La ayuda sigue enderezando el auto en las curvas (más abajo)
   const assist = cfg.rules.assist;
-  if (assist !== 'off' && drive !== 0) {
+  if (assist !== 'off' && drive < 0) {
     const cap = (CM.front * mu * Nf + (1 - CM.front) * mu * Nr) * (assist === 'alta' ? 0.95 : 1.15);
     drive = clamp(drive, -cap, cap);
   }
@@ -2759,7 +2760,8 @@ function bounceCar(h, otherInvMass = 0, e = 0.25, ovx = 0, ovz = 0) {
   return J;
 }
 function wheelFromHit(h) { return (h.cv >= 0 ? 0 : 2) + (h.cu > 0 ? 1 : 0); }
-function hitPuncture(v, h) { const p = clamp((v - 5) / 10, 0, 0.85) * (cfg.rules.damage === 'real' ? 1.3 : 1); if (Math.random() < p) puncture(wheelFromHit(h)); }
+const PUNCT_MAX = 0.04, ROLL_CHANCE = 0.04;   // pinchazos: hasta 4% por golpe · vuelcos: 4% cuando el auto está por volcar
+function hitPuncture(v, h) { const p = clamp((v - 5) / 10, 0, 1) * PUNCT_MAX * (cfg.rules.damage === 'real' ? 1.3 : 1); if (Math.random() < p) puncture(wheelFromHit(h)); }
 function collide() {
   const s = Math.sin(car.h), c = Math.cos(car.h), reach = carHB.hz + Math.abs(carHB.cz) + 2;
   const cx = Math.floor(car.x / 10), cz = Math.floor(car.z / 10), span = Math.ceil(reach / 10);
@@ -2863,7 +2865,7 @@ function wheelAt(nx, nz, front) {
   return (front ? 0 : 2) + (left ? 0 : 1);
 }
 function maybePuncture(v, nx, nz, front) {
-  const p = clamp((v - 5) / 10, 0, 0.85) * (cfg.rules.damage === 'real' ? 1.3 : 1);
+  const p = clamp((v - 5) / 10, 0, 1) * PUNCT_MAX * (cfg.rules.damage === 'real' ? 1.3 : 1);
   if (Math.random() < p) puncture(wheelAt(nx, nz, front));
 }
 /* ---------- cosas que salen volando y caen con su peso ---------- */
@@ -3456,6 +3458,7 @@ function aiLoose(a, o = {}) {
 }
 function aiRoll(a, dir) {
   if (a.flip || a.upside) return;
+  if (Math.random() > ROLL_CHANCE) return;   // los rivales también vuelcan solo 4% de las veces
   a.flip = { t: 0, dur: 1.3, dir, turns: Math.random() < 0.45 ? 0.5 : 1 };
   if (!a.loose) aiLoose(a);
   const d2 = (a.x - car.x) ** 2 + (a.z - car.z) ** 2;
@@ -4089,7 +4092,7 @@ function suspensionStep(gys, dt, sp) {
       if (S.airT > 0.7 && land < 11) stuntBonus(S.airT * S.airT * 350 * (race.mode === 'libre' ? 0.5 : 1), `🦘 ¡SALTO de ${S.airT.toFixed(1)} s!`);
       if (land > 3) { sfxThump(Math.min(1, land / 12)); if (cfg.gfx.anims) camShake = Math.max(camShake, Math.min(1, land / 14)); }
       if (land > 9) impact(land - 6, 'land');
-      if (land > 8 && Math.random() < 0.5) puncture(Math.floor(Math.random() * 4));
+      if (land > 8 && Math.random() < PUNCT_MAX) puncture(Math.floor(Math.random() * 4));
     }
     S.airT = 0;
   }
@@ -4442,8 +4445,10 @@ function cancelWheelChange() {
   car.change = null;
 }
 
-function rollover(dir) {
+function rollover(dir, forced) {
   if (car.flip || car.upside || state !== 'race') return;
+  // solo vuelca 4% de las veces que estuvo por volcar; si se salva, queda a salvo 2 segundos
+  if (!forced) { if (car.rollCD > 0) return; if (Math.random() > ROLL_CHANCE) { car.rollCD = 2; return; } }
   // cuanto más rápido ibas, más medias vueltas da (de 1 a 6) y más lejos sigue rodando
   const v = Math.hypot(car.vx, car.vz), maxHalf = clamp(Math.round(v / 7), 1, 6);
   const halves = clamp(maxHalf - Math.floor(Math.random() * 2), 1, 6), turns = halves / 2;
@@ -4532,6 +4537,7 @@ function updateCarVisual(dt, snap = false) {
   updateContactShadow(gys);
   carGroup.rotation.set(-car.pitch - jp, car.h, car.roll + flipAng + jr, 'YXZ');
   // ¿se da vuelta? (patinando de costado hacia el pasto, curvas demasiado rápidas o roll muy grande)
+  if (dt > 0) car.rollCD = Math.max(0, (car.rollCD || 0) - dt);
   if (dt > 0 && state === 'race' && !car.flip && !car.upside && !car.air) {
     const sfc = SURF[car.surf], ssf = Math.abs(wheels[0].x) / CM.cg;
     if (sfc.off && Math.abs(car.vLat) > 14 && car.speed > 18 && Math.random() < dt * 0.8 * clamp(CM.cg / 0.5, 0.6, 1.6)) rollover(Math.sign(car.vLat));
@@ -4622,7 +4628,7 @@ function updateCarVisual(dt, snap = false) {
       spawnFlame(x, car.y + 0.05, z, -car.vx * 0.3 + (Math.random() - 0.5) * 3, -car.vz * 0.3 + (Math.random() - 0.5) * 3, 0.12 + Math.random() * 0.1);
     }
   });
-  if (dt > 0 && state === 'race' && car.surf === 'ripio' && car.slip > 4 && Math.random() < dt * 0.01 * car.speed / 30) puncture(Math.floor(Math.random() * 4));
+  if (dt > 0 && state === 'race' && car.surf === 'ripio' && car.slip > 4 && Math.random() < dt * 0.0008 * car.speed / 30) puncture(Math.floor(Math.random() * 4));
   // polvo y humo
   const pm = { off: 0, baja: 0.4, alta: 1 }[cfg.gfx.particles];
   if (dt > 0 && state !== 'menu' && pm > 0) {
@@ -5705,7 +5711,7 @@ window.__rally = { car, input, cfg, get state() { return state; }, get world() {
   dbg: { get scene() { return scene; }, get camera() { return camera; }, get renderer() { return renderer; }, aiLoose, aiRoll, ground, buildWorld, STAGES, THREE, roadQuery, terrainH, liveryTexture, STYLES, get PC() { return PC; } },
   aiWheelGap() { return ais.map(a => { a.group.updateMatrixWorld(true); return a.wheels.map(w => { const p = new THREE.Vector3(); w.pivot.getWorldPosition(p); return +(p.y - (w.wr || a.M.wheelR) - ground(p.x, p.z).y).toFixed(2); }); }); },
   placeCarAt(i, lat = 0) { placeCar(i, lat); },
-  forceRoll(turns = 0.5, dir = 1) { car.flip = null; car.upside = null; rollover(dir); if (car.flip && turns) { car.flip.turns = turns; car.flip.dur = 0.8 + turns * 0.55; } },
+  forceRoll(turns = 0.5, dir = 1) { car.flip = null; car.upside = null; rollover(dir, true); if (car.flip && turns) { car.flip.turns = turns; car.flip.dur = 0.8 + turns * 0.55; } },
   roofGap(dbg) { carGroup.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(carBody); if (dbg) { const L = []; carBody.traverse(o => { if (o.isMesh && o.visible) { const bb = new THREE.Box3().setFromObject(o); L.push([+(bb.min.y - ground(car.x, car.z).y).toFixed(2), o.geometry.type, o.position.toArray().map(v => +v.toFixed(2)).join(","), o.material.color ? o.material.color.getHexString() : ""]); } }); return L.sort((a, c) => a[0] - c[0]).slice(0, 8); } return +(b.min.y - ground(car.x, car.z).y).toFixed(3); },
   setCam(m) { camMode = m; },
   switchCar(id) { switchCar(id); },

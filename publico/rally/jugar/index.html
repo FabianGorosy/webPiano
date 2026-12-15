@@ -3006,6 +3006,34 @@ function firePop() {
    Sonido (sintetizado, sin archivos) + voz del copiloto
    ========================================================= */
 let audio = null, muted = false;
+// ---- el sonido de cada motor, imitando cómo suena ese tipo de motor de verdad
+// wave: timbre (buzz = 4 cilindros gritón, smooth = seda de 6 en línea/V12, warm = grave de V8, rotary = zumbido del rotativo)
+// sub: un tono más grave que las explosiones (el "ronquido" de los V8 y del bóxer, el "warble" del 5 cilindros)
+// am/amD: el "burbujeo" (pulsos desparejos), rasp: aspereza del escape, lpK: qué tan brillante suena, lope: árbol de levas bravo en ralentí
+const ENG_SND = {
+  '14':   { wave: 'buzz',   sub: 0.5,   subG: 0.10, am: 1,     amD: 0.30, rasp: 1.15, lpK: 1.10, vol: 0.85 },
+  '16':   { wave: 'buzz',   sub: 0.5,   subG: 0.12, am: 1,     amD: 0.30, rasp: 1.25, lpK: 1.30, vol: 0.9 },
+  '20':   { wave: 'buzz',   sub: 0.5,   subG: 0.20, am: 1,     amD: 0.35, rasp: 1.10, lpK: 1.05, vol: 0.95 },
+  '25':   { wave: 'warm',   sub: 0.5,   subG: 0.50, am: 0.5,   amD: 0.75, rasp: 1.10, lpK: 0.75, vol: 1.0 },   // bóxer: el "rumble" de los escapes desparejos
+  '22':   { wave: 'warm',   sub: 0.4,   subG: 0.40, am: 0.4,   amD: 0.55, rasp: 0.95, lpK: 0.95, vol: 1.0 },   // 5 cilindros: el warble a media vuelta
+  'v6':   { wave: 'warm',   sub: 0.333, subG: 0.32, am: 0.5,   amD: 0.40, rasp: 1.00, lpK: 0.95, vol: 1.0 },
+  '26i6': { wave: 'smooth', sub: 0.5,   subG: 0.10, am: 1,     amD: 0.12, rasp: 0.50, lpK: 1.45, vol: 1.0 },   // seis en línea: suave como seda, agudo arriba
+  '30i6': { wave: 'smooth', sub: 0.5,   subG: 0.16, am: 1,     amD: 0.18, rasp: 0.60, lpK: 1.15, vol: 1.05 },
+  '13r':  { wave: 'rotary', sub: 0.5,   subG: 0.30, am: 0.5,   amD: 0.85, rasp: 1.70, lpK: 1.35, vol: 0.95, raspF: 2.2, lope: 0.05 }, // rotativo: el "brap brap"
+  '20r3': { wave: 'rotary', sub: 0.333, subG: 0.25, am: 0.333, amD: 0.70, rasp: 1.50, lpK: 1.45, vol: 1.0, raspF: 2.2 },
+  'v8':   { wave: 'warm',   sub: 0.25,  subG: 0.50, am: 0.25,  amD: 0.60, rasp: 0.90, lpK: 0.80, vol: 1.1 },   // V8: el burbujeo grave
+  '57':   { wave: 'warm',   sub: 0.25,  subG: 0.70, am: 0.25,  amD: 0.85, rasp: 0.85, lpK: 0.60, vol: 1.2, lope: 0.14 }, // V8 de varillas: ronquido gordo y ralentí que "galopa"
+  '50':   { wave: 'warm',   sub: 0.25,  subG: 0.55, am: 0.25,  amD: 0.60, rasp: 0.95, lpK: 0.85, vol: 1.15, lope: 0.05 },
+  'v10':  { wave: 'smooth', sub: 0.2,   subG: 0.14, am: 0.5,   amD: 0.30, rasp: 0.80, lpK: 1.55, vol: 1.1 },   // V10: grito agudo
+  'v12':  { wave: 'smooth', sub: 0.5,   subG: 0.07, am: 1,     amD: 0.08, rasp: 0.35, lpK: 1.65, vol: 1.1 },   // V12: muy suave y afinado
+  'w16':  { wave: 'warm',   sub: 0.125, subG: 0.45, am: 0.25,  amD: 0.25, rasp: 0.60, lpK: 0.70, vol: 1.25 },  // W16: un trueno grave y parejo
+};
+const SND_WAVES = {
+  buzz:   [0, 1, 0.9, 0.7, 0.6, 0.5, 0.42, 0.35, 0.3, 0.25, 0.2, 0.16, 0.13, 0.1, 0.08],
+  smooth: [0, 1, 0.45, 0.2, 0.12, 0.08, 0.05, 0.03],
+  warm:   [0, 1, 0.75, 0.5, 0.42, 0.3, 0.24, 0.16, 0.12, 0.1, 0.07, 0.05, 0.04],
+  rotary: [0, 1, 0.2, 0.8, 0.15, 0.65, 0.12, 0.55, 0.1, 0.45, 0.08, 0.38, 0.06, 0.3, 0.05, 0.25],
+};
 function initAudio() {
   if (audio) { audio.ctx.resume(); return; }
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -3045,7 +3073,8 @@ function initAudio() {
     const g = ctx.createGain(); g.gain.value = 0; src.connect(fl); fl.connect(g); g.connect(dest); return { g, fl };
   };
   const mkTone = type => { const o = ctx.createOscillator(); o.type = type; const g = ctx.createGain(); g.gain.value = 0; o.connect(g); g.connect(cabin); o.start(); return { o, g }; };
-  audio = { ctx, master, cabin, buf, o1, o2, g2, raspBp, raspG, am, lp, eng,
+  const waves = {}; for (const k in SND_WAVES) waves[k] = ctx.createPeriodicWave(new Float32Array(SND_WAVES[k].length), new Float32Array(SND_WAVES[k]));
+  audio = { ctx, master, cabin, buf, o1, o2, g2, raspBp, raspG, am, amD, lp, eng, waves, sndId: null,
     intake: mkNoise('bandpass', 2000, 1.5), skid: mkNoise('bandpass', 1100, 5), skid2: mkNoise('bandpass', 1900, 7),
     gravel: mkNoise('lowpass', 650, 0.7), wind: mkNoise('bandpass', 350, 0.4, master),
     turbo: mkTone('sine'), whine: mkTone('triangle') };
@@ -3067,16 +3096,20 @@ function updateAudio() {
   const t = audio.ctx.currentTime, playing = state !== 'menu' && !paused;
   audio.master.gain.setTargetAtTime(muted || !playing ? 0 : 0.55, t, 0.05);
   audio.cabin.frequency.setTargetAtTime(camMode === 2 ? 1400 : 20000, t, 0.1);
-  const fire = car.rpm / 60 * ENG.cyl / 2, thr = car.throttle;
+  const S = ENG_SND[ENG.id] || ENG_SND['20'];
+  if (audio.sndId !== ENG.id) { audio.sndId = ENG.id; audio.o1.setPeriodicWave(audio.waves[S.wave]); audio.amD.gain.value = S.amD; }
+  // árbol de levas bravo: en ralentí el motor "galopa"
+  const idle = clamp(1 - (car.rpm - 900) / 2200, 0, 1), lope = S.lope ? 1 + (Math.random() - 0.5) * S.lope * idle * 2 : 1;
+  const fire = car.rpm / 60 * ENG.cyl / 2 * lope, thr = car.throttle;
   audio.o1.frequency.setTargetAtTime(fire, t, 0.02);
-  audio.o2.frequency.setTargetAtTime(fire / 2, t, 0.02);
-  audio.am.frequency.setTargetAtTime(fire, t, 0.02);
-  audio.raspBp.frequency.setTargetAtTime(fire * 3.2, t, 0.03);
-  audio.g2.gain.setTargetAtTime(ENG.boxer ? 0.4 : ENG.cyl >= 6 ? 0.28 : 0.18, t, 0.1);
-  audio.raspG.gain.setTargetAtTime(0.15 + thr * 0.4, t, 0.05);
-  audio.lp.frequency.setTargetAtTime(280 + thr * 2600 + car.rpm * 0.25, t, 0.04);
+  audio.o2.frequency.setTargetAtTime(fire * S.sub, t, 0.02);
+  audio.am.frequency.setTargetAtTime(fire * S.am, t, 0.02);
+  audio.raspBp.frequency.setTargetAtTime(fire * 3.2 * (S.raspF || 1), t, 0.03);
+  audio.g2.gain.setTargetAtTime(S.subG * (1 + idle * 0.4), t, 0.1);
+  audio.raspG.gain.setTargetAtTime((0.15 + thr * 0.4) * S.rasp, t, 0.05);
+  audio.lp.frequency.setTargetAtTime((280 + thr * 2600 + car.rpm * 0.25) * S.lpK, t, 0.04);
   const cut = (car.limiter && Math.random() < 0.6) || car.misfire || car.shiftT > 0 ? 0.25 : 1;
-  audio.eng.gain.setTargetAtTime((0.05 + thr * 0.1) * cut, t, 0.015);
+  audio.eng.gain.setTargetAtTime((0.05 + thr * 0.1) * cut * S.vol, t, 0.015);
   audio.intake.fl.frequency.setTargetAtTime(800 + car.rpm * 0.35, t, 0.05);
   audio.intake.g.gain.setTargetAtTime(thr * clamp(car.rpm / ENG.red, 0, 1) * 0.06, t, 0.05);
   const sf = SURF[car.surf], skid = car.air ? 0 : clamp((car.slip - 2) / 8, 0, 1);
@@ -5405,6 +5438,7 @@ window.__rally = { car, input, cfg, get state() { return state; }, get world() {
   roofGap(dbg) { carGroup.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(carBody); if (dbg) { const L = []; carBody.traverse(o => { if (o.isMesh && o.visible) { const bb = new THREE.Box3().setFromObject(o); L.push([+(bb.min.y - ground(car.x, car.z).y).toFixed(2), o.geometry.type, o.position.toArray().map(v => +v.toFixed(2)).join(","), o.material.color ? o.material.color.getHexString() : ""]); } }); return L.sort((a, c) => a[0] - c[0]).slice(0, 8); } return +(b.min.y - ground(car.x, car.z).y).toFixed(3); },
   setCam(m) { camMode = m; },
   switchCar(id) { switchCar(id); },
+  sndTest(id) { initAudio(); ENG = ENGINES.find(x => x.id === id); car.rpm = 3000; car.throttle = 1; updateAudio(); return { id: audio.sndId, f: Math.round(audio.o1.frequency.value), wave: (ENG_SND[id] || {}).wave }; },
   teleport(x, z, h) { car.x = x; car.z = z; car.h = h; car.vx = car.vz = car.r = 0; updateCarVisual(0, true); },
   // ¿alguna pieza de adentro se sale por el vidrio o el techo?
   interiorAudit() {

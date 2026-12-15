@@ -474,8 +474,8 @@ const DIST_WORDS = { 100: 'cien', 150: 'ciento cincuenta', 200: 'doscientos', 25
 /* ---------- configuración guardada ---------- */
 const DEFAULT_CFG = {
   stage: 0, mode: 'tt', cupSel: 'novatos', car: 'halcon', engine: '20', aspir: 'turbo', gearbox: 's6', shift: 'auto', color: 0,
-  rules: { laps: 3, damage: 'normal', penalties: true, resets: true, copilot: 'voz', time: 'dia', assist: 'alta', ai: 'medio', punctures: true },
-  gfx: { res: 1, shadows: 'alta', tex: 'alta', shader: 'pbr', fx: true, anims: true, particles: 'alta', draw: 'media', fps: false, ultra: false },
+  rules: { laps: 3, damage: 'normal', penalties: true, resets: true, copilot: 'voz', time: 'dia', assist: 'alta', ai: 'medio', punctures: true, offSlow: true },
+  gfx: { res: 1, shadows: 'alta', tex: 'alta', shader: 'pbr', fx: true, anims: true, particles: 'alta', draw: 'media', fps: false, ultra: false, fpsCap: 0, rtx: false },
   touch: 'auto', touchCtl: null,
 };
 // en celulares arranca con gráficos más livianos (la primera vez)
@@ -543,6 +543,17 @@ composer.addPass(renderPass);
 const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
 gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.5, thickness: 1.2, scale: 1.1, samples: 12 });
 gtao.blendIntensity = 0.9; gtao.enabled = false;
+// el polvo, el humo, el pasto y los vidrios son planitos transparentes: si entran en las sombritas de ULTRA se ven como CUADRADOS NEGROS.
+// Mientras se calculan las sombritas, se esconden (después vuelven a aparecer y se ven normales).
+{
+  const gtaoRender = gtao.render.bind(gtao), hid = [];
+  const see = m => m && (m.transparent || m.alphaTest > 0 || m.depthWrite === false);
+  gtao.render = function (...a) {
+    this.scene.traverseVisible(o => { if (o.material && (Array.isArray(o.material) ? o.material.some(see) : see(o.material))) hid.push(o); });
+    for (const o of hid) o.visible = false;
+    try { gtaoRender(...a); } finally { for (const o of hid) o.visible = true; hid.length = 0; }
+  };
+}
 composer.addPass(gtao);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.35, 0.5, 0.9);
 composer.addPass(bloom);
@@ -640,6 +651,14 @@ function terrainH(x, z) {
   const gx = clamp((x + HALFSZ) / CELL, 0, RES - 0.001), gz = clamp((z + HALFSZ) / CELL, 0, RES - 0.001);
   const i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j, H = world.heights, W = RES + 1;
   return lerp(lerp(H[j * W + i], H[j * W + i + 1], fx), lerp(H[(j + 1) * W + i], H[(j + 1) * W + i + 1], fx), fz);
+}
+// el camino y las líneas pintadas tienen que mirar para ARRIBA: si quedan dados vuelta no se dibujan,
+// se ve el pasto de abajo (35 cm más bajo) y parece que los autos flotan
+function faceUp(geo) {
+  geo.computeVertexNormals();
+  const n = geo.attributes.normal; let sy = 0; for (let i = 0; i < n.count; i++) sy += n.getY(i);
+  if (sy < 0) { const idx = geo.index.array; for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; } geo.index.needsUpdate = true; geo.computeVertexNormals(); }
+  return geo;
 }
 function ground(x, z) {
   const q = roadQuery(x, z);
@@ -1068,7 +1087,7 @@ function buildWorld(stage) {
   rgeo.setAttribute('position', new THREE.Float32BufferAttribute(rp, 3));
   rgeo.setAttribute('color', new THREE.Float32BufferAttribute(rc, 3));
   rgeo.setAttribute('uv', new THREE.Float32BufferAttribute(ru, 2));
-  rgeo.setIndex(ri); rgeo.computeVertexNormals();
+  rgeo.setIndex(ri); faceUp(rgeo);
   const roadTex = surfaceTex(stage.surf.filter(x => x === 'asfalto').length > 3 ? 'asfalto' : 'ripio');
   const road = new THREE.Mesh(rgeo, MAT({ vertexColors: true, roughness: 0.95, map: withRepeat(roadTex.map, 1, 1), normalMap: withRepeat(roadTex.nrm, 1, 1), normalScale: new THREE.Vector2(1, 1) }));
   road.receiveShadow = true;
@@ -1087,7 +1106,7 @@ function buildWorld(stage) {
     if (Math.floor(i * ds / 3) % 3 === 0) addQuad(p, q, -0.07, 0.07, 0.045);
   }
   if (li.length) {
-    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); lg.setIndex(li); lg.computeVertexNormals();
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); lg.setIndex(li); faceUp(lg);
     const lines = new THREE.Mesh(lg, MAT({ color: 0xe8e8e0, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     lines.receiveShadow = true; group.add(lines);
   }
@@ -1661,6 +1680,26 @@ function paintMat(color, finish, map) {
   if (cfg.gfx.shader === 'simple') return MAT({ color, map, keepMap: true });
   const m = new THREE.MeshPhysicalMaterial({ color, map: map || null, ...(FINISH[finish] || FINISH.metal) });
   m.envMap = getEnv(); m.envMapIntensity = envIntensity(); return m;
+}
+// ---- modo RTX: una cámara de 6 caras saca fotos de lo que rodea a tu auto y la chapa, los vidrios y el cromo
+// reflejan eso de verdad (los árboles, el cielo, los otros autos), en vez de un reflejo de estudio de mentira
+let rtxRT = null, rtxCam = null, rtxN = 0, rtxOn = false;
+function rtxSwap(on) {
+  carGroup.traverse(o => { if (!o.material) return; for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+    if (on && m.envMap && m.envMap === envTex) { m.envMap = rtxRT.texture; m.userData.rtx = true; m.needsUpdate = true; }
+    else if (!on && m.userData.rtx) { m.envMap = getEnv(); m.userData.rtx = false; m.needsUpdate = true; }
+  } });
+}
+function updateRTX() {
+  const on = !!cfg.gfx.rtx && cfg.gfx.shader !== 'simple' && state !== 'menu' && !!envTex;
+  if (!on) { if (rtxOn) { rtxSwap(false); rtxOn = false; } return; }
+  if (!rtxRT) { rtxRT = new THREE.WebGLCubeRenderTarget(256, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); rtxCam = new THREE.CubeCamera(0.3, 900, rtxRT); }
+  if (rtxN++ % 2 === 0) {
+    const sh = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
+    carGroup.visible = false; rtxCam.position.set(car.x, (car.y || 0) + 0.9, car.z); rtxCam.update(renderer, scene); carGroup.visible = true;
+    renderer.shadowMap.autoUpdate = sh; rtxRT.texture.needsPMREMUpdate = true;
+  }
+  if (!rtxOn || rtxN % 30 === 1) { rtxSwap(true); rtxOn = true; }   // también a las piezas nuevas (si cambiás algo)
 }
 function shinyMat(p) { const m = MAT(p); if (cfg.gfx.shader !== 'simple') { m.envMap = getEnv(); m.envMapIntensity = envIntensity(); } return m; }
 let carbonTex = null;
@@ -2464,7 +2503,8 @@ function physicsStep(dt) {
   const gi = ground(car.x, car.z), sf = SURF[gi.surf];
   const kitH = PC ? PC.kit.height : 'normal', bigWing = PC && PC.kit.spoiler === 'gigante' && speed > 20 ? 1.04 : 1;
   const mu = sf.mu * (1 - 0.15 * dmg.susp) * (CM.gripMul || 1) * tireGrip(PC ? PC.wheels.tires : 'mixta', gi.surf) * (kitH === 'baja' && !sf.dirt ? 1.02 : 1) * bigWing;
-  const rr = sf.rr * (sf.off ? CM.offRoad * (PC && PC.kit.height === 'alta' ? 0.85 : 1) : 1) + car.tires.reduce((n, t) => n + (t.flat ? 110 : 0), 0);
+  // ajuste "Frenar afuera de la pista": si está en No, el pasto, la nieve y la arena honda no te frenan (el agua sí)
+  const rr = (sf.off && !cfg.rules.offSlow && gi.surf !== 'agua' ? 0 : sf.rr) * (sf.off ? CM.offRoad * (PC && PC.kit.height === 'alta' ? 0.85 : 1) : 1) + car.tires.reduce((n, t) => n + (t.flat ? 110 : 0), 0);
   car.surf = gi.surf;
 
   // dirección (la suspensión rota tira hacia un costado)
@@ -2747,7 +2787,7 @@ function collide() {
       const off = hb.cz + k * hb.hz, ax = a.x + as * off, az = a.z + ac * off;
       const h = boxVsCircle(ax, az, hb.hx); if (!h) continue;
       car.x -= h.nx * h.pen * 0.6; car.z -= h.nz * h.pen * 0.6;
-      if (a.loose) { a.x += h.nx * -h.pen * 0.4; a.z += h.nz * -h.pen * 0.4; }
+      if (a.loose || a.phys) { a.x += h.nx * -h.pen * 0.4; a.z += h.nz * -h.pen * 0.4; }
       else { const p = world.pts[a.idx]; a.lat = clamp(a.lat - (h.nx * p.nx + h.nz * p.nz) * h.pen * 0.4, -4.5, 4.5); }
       const m2 = a.M.mass, J = bounceCar(h, 1 / m2, 0.3, a.vx, a.vz);
       if (J > 0) {
@@ -2757,7 +2797,7 @@ function collide() {
           aiLoose(a, { spin: (Math.random() - 0.5) * dv * 0.5 });
           a.vx -= h.nx * dv; a.vz -= h.nz * dv;
           if (side > 0.6 && dv > 7 && Math.random() < 0.55) aiRoll(a, Math.random() < 0.5 ? 1 : -1);
-        } else if (a.loose) { a.vx -= h.nx * dv; a.vz -= h.nz * dv; }
+        } else if (a.loose || a.phys) { a.vx -= h.nx * dv; a.vz -= h.nz * dv; }
         else a.v = Math.max(0, a.v - (h.nx * as + h.nz * ac) * dv);
         const vrel = J / (CM.mass + ENG.mass);
         impact(vrel * 1.6, h.zone);
@@ -3260,6 +3300,7 @@ function makeAI(d, slot) {
   const a = { ...d, M, hb: carHitbox(M, spec), group: t.group, wheels: t.wheels, s: g.s, lat: g.lat, laneBias: (Math.random() - 0.5) * 1.4, v: 0, avoidT: 0, avoidSide: 1,
     finished: false, finishTime: null, x: 0, z: 0, y: 0, h: 0, idx: 0, first: true, vert: { y: 0, vy: 0, air: false, lastGy: 0 },
     accel: 3.6 + 1.4 * (M.powerMul || 1), vtop: 50 * Math.pow(M.powerMul || 1, 0.3),
+    pace: 0.5 + 0.5 * d.skill, phys: false, penalty: 0, accelD: 5 + 2.4 * (M.powerMul || 1),
     // física libre: cuando se equivoca, choca o cae mal, deja de seguir la pista y se mueve solo
     loose: null, vx: 0, vz: 0, wr: 0, pitch: 0, roll: 0, flip: null, upside: null, mistakeCD: 6 + Math.random() * 10,
     shadow: aiShadow() };
@@ -3436,7 +3477,7 @@ function aiFree(a, dt) {
   // vuelve a manejar normal cuando está en el camino y bien derecho
   if (onRoadAligned && !a.flip && !a.upside && !a.vert.air && L0.t > 1.5 && Math.abs(vLat) < 2.5) { a.loose = null; a.lat = clamp(q.lat, -3.6, 3.6); a.v = Math.max(3, vLong); }
   // si se trabó mucho tiempo, los comisarios lo ponen en el camino
-  else if (L0.t > 16) { a.loose = null; a.lat = 0; a.v = 0; a.flip = a.upside = null; a.first = true; }
+  else if (L0.t > (cfg.rules.resets ? 9 : 16)) { a.loose = null; a.lat = 0; a.v = 0; a.flip = a.upside = null; a.first = true; const tp = trackPos(a.s, 0); a.x = tp.x; a.z = tp.z; a.h = tp.h; a.vx = a.vz = a.wr = 0; if (cfg.rules.penalties && race.mode !== 'libre') a.penalty = (a.penalty || 0) + 5; }
 }
 // choques del rival suelto contra árboles, piedras, paredes y el borde del mapa
 function aiHitWorld(a) {
@@ -3464,16 +3505,86 @@ function aiHitWorld(a) {
   if (Math.abs(a.x) > lim) { a.x = Math.sign(a.x) * lim; a.vx *= -0.3; }
   if (Math.abs(a.z) > lim) { a.z = Math.sign(a.z) * lim; a.vz *= -0.3; }
 }
+// ---- el piloto rival: maneja un auto con física de verdad (como el tuyo): dobla con las ruedas,
+// acelera con la fuerza de SU motor, frena antes de las curvas, derrapa si entra pasado, salta y cumple las reglas
+function aiDrive(a, dt) {
+  const S = world.S, ds = world.ds, Lt = S * ds;
+  const sn = Math.sin(a.h), cs = Math.cos(a.h);
+  const vLong = a.vx * sn + a.vz * cs, vLat = a.vx * -cs + a.vz * sn, speed = Math.hypot(a.vx, a.vz);
+  const gi = ground(a.x, a.z), sf = SURF[gi.surf], q = gi.q || roadQuery(a.x, a.z);
+  if (!q || q.dist > HALF + 14) { aiLoose(a, { force: true }); return; }   // se fue lejos: modo "volver al camino"
+  const idx = q.i, grip = sf.mu * Math.sqrt(a.M.gripMul || 1);
+  // a qué velocidad quiere ir: lo que da la curva que viene, según lo bueno que es (dificultad)
+  const look = 10 + Math.ceil(speed * 0.7 / ds);   // más rápido = mira más lejos para frenar a tiempo
+  let vt = 1e9; for (let k = 0; k <= look; k += 2) vt = Math.min(vt, Math.sqrt(world.vprof[(idx + k) % S] ** 2 + 2 * 6 * k * ds));
+  vt *= a.pace * Math.sqrt(a.M.gripMul || 1);
+  if (a.lateBrake > 0) { a.lateBrake -= dt; vt *= 1.18; }   // error: frenó tarde
+  if (a.finished) vt *= 0.5;
+  // tráfico: si hay alguien adelante, se abre para pasarlo o levanta
+  let block = null;
+  for (const o of ais) { if (o === a) continue; const gap = o.s - a.s; if (gap > 0 && gap < 16 && Math.abs(o.lat - a.lat) < 2.4 && (!block || gap < block.gap)) block = { gap, lat: o.lat, v: o.v }; }
+  if (state === 'race') { const gap = playerProg() - a.s; if (gap > 0 && gap < 16 && Math.abs((car.lat || 0) - a.lat) < 2.4 && (!block || gap < block.gap)) block = { gap, lat: car.lat || 0, v: car.speed }; }
+  if (block) {
+    if (a.avoidT <= 0) { a.avoidSide = Math.abs(block.lat) > 1.5 ? -Math.sign(block.lat) : (block.lat > a.lat ? -1 : 1); a.avoidT = 2.2; }
+    if (block.gap < 7 && Math.abs(block.lat - a.lat) < 1.9) vt = Math.min(vt, block.v * 0.96);
+  }
+  a.avoidT -= dt;
+  // por dónde quiere ir: la línea de carrera (abierto antes de la curva, cerrado en el vértice)
+  const kA = world.kS[(idx + 10) % S];
+  let tl = -Math.sign(kA) * Math.min(1, Math.abs(kA) * 120) * 2.6 + a.laneBias;
+  if (a.avoidT > 0) tl = a.avoidSide * 2.9;
+  tl = clamp(tl, -3.4, 3.4);
+  // mira un punto adelante y dobla el volante hacia ahí
+  const la = Math.max(7, speed * 0.55), tp = trackPos(a.s + la, tl), dx = tp.x - a.x, dz = tp.z - a.z;
+  const err = angDiff(Math.atan2(dx, dz), a.h), dist = Math.max(3, Math.hypot(dx, dz));
+  const wb = 2.6, v = Math.max(speed, 2);
+  let yawT = 2 * Math.sin(err) / dist * v;
+  yawT = clamp(yawT, -v * Math.tan(0.6) / wb, v * Math.tan(0.6) / wb);           // lo que da el volante
+  const steer = Math.atan(yawT * wb / v);
+  if (!a.vert.air) a.wr = lerp(a.wr, yawT, 1 - Math.exp(-dt * 7)); else a.wr *= Math.exp(-dt * 0.5);
+  // acelerador y freno: con la fuerza de su motor y hasta la velocidad máxima de su auto
+  let drive = 0;
+  if (!a.vert.air) {
+    if (vLong < vt) drive = a.accelD * Math.max(0.08, 1 - (vLong / a.vtop) ** 2);
+    else drive = -Math.min(10.5, 3 + (vLong - vt) * 2.5);
+  }
+  // las cubiertas agarran de costado hasta lo que da el piso (si entra pasado, derrapa)
+  if (!a.vert.air) {
+    const latA = clamp(-vLat * 9, -grip * G, grip * G);
+    const offDrag = sf.off && (cfg.rules.offSlow !== false || gi.surf === 'agua') ? 0.6 : 0.02;
+    const longA = drive - offDrag * vLong - 0.0012 * vLong * speed;
+    a.vx += (sn * longA + -cs * latA) * dt; a.vz += (cs * longA + sn * latA) * dt;
+    // fuerza lateral que el piso no aguanta → se le va el auto
+    if (Math.abs(vLat) > 7 && speed > 12) { aiLoose(a, { spin: Math.sign(vLat) * -0.6 }); return; }
+  }
+  a.x += a.vx * dt; a.z += a.vz * dt; a.h += a.wr * dt;
+  a.v = Math.max(0, vLong);
+  aiHitWorld(a);
+  const land = aiPose(a, dt);
+  if (land > 7 && state === 'race' && Math.random() < clamp((land - 7) * 0.08, 0, 0.45)) aiLoose(a, { spin: (Math.random() - 0.5) * 2.5, slide: (Math.random() - 0.5) * a.v * 0.3, flip: land > 10 && Math.random() < 0.5 });
+  for (const w of a.wheels) { w.spin.rotation.x += vLong * dt / a.M.wheelR; if (w.front) w.pivot.rotation.y = clamp(steer, -0.55, 0.55); }
+  // progreso en la carrera
+  const q2 = roadQuery(a.x, a.z) || q; a.idx = q2.i;
+  let sNew = Math.floor(a.s / Lt) * Lt + q2.i * ds;
+  if (sNew - a.s > Lt / 2) sNew -= Lt; else if (a.s - sNew > Lt / 2) sNew += Lt;
+  a.s = sNew; a.lat = clamp(q2.lat, -6, 6);
+  // las mismas reglas que vos: si corta camino le ponen 5 segundos
+  if (cfg.rules.penalties && race.mode !== 'libre' && q2.dist > HALF + 5) { a.cutT = (a.cutT || 0) + dt; if (a.cutT > 1.5 && !a.cutPen) { a.cutPen = true; a.penalty = (a.penalty || 0) + 5; } }
+  else { a.cutT = 0; a.cutPen = false; }
+  // polvo
+  if (dt > 0 && sf.dirt && speed > 8 && !a.vert.air && cfg.gfx.particles !== 'off' && Math.random() < 0.3)
+    spawnDust(a.x - sn * 1.8, a.y + 0.3, a.z - cs * 1.8, sf.dust, 1.2 + Math.abs(vLat) * 0.1, -sn * speed * 0.15, 0.6, -cs * speed * 0.15, 1.5);
+}
 // rivales que se chocan entre ellos
 function aiVsAi() {
   for (let i = 0; i < ais.length; i++) for (let j = i + 1; j < ais.length; j++) {
     const A = ais[i], B = ais[j];
-    if (!A.loose && !B.loose) continue;
+    if (!A.loose && !B.loose && !A.phys && !B.phys) continue;
     const dx = A.x - B.x, dz = A.z - B.z, d = Math.hypot(dx, dz), min = A.hb.hx + B.hb.hx + 0.3;
     if (d >= min || d < 1e-4 || Math.abs(A.y - B.y) > 1.6) continue;
     const nx = dx / d, nz = dz / d, vn = (B.vx - A.vx) * nx + (B.vz - A.vz) * nz;
     if (vn <= 0) continue;
-    for (const [X, sg] of [[A, 1], [B, -1]]) { if (!X.loose) aiLoose(X, { spin: (Math.random() - 0.5) * vn * 0.2 }); X.vx += nx * sg * vn * 0.6; X.vz += nz * sg * vn * 0.6; X.x += nx * sg * (min - d) / 2; X.z += nz * sg * (min - d) / 2; }
+    for (const [X, sg] of [[A, 1], [B, -1]]) { if (!X.loose && vn > 3) aiLoose(X, { spin: (Math.random() - 0.5) * vn * 0.2 }); X.vx += nx * sg * vn * 0.6; X.vz += nz * sg * vn * 0.6; X.x += nx * sg * (min - d) / 2; X.z += nz * sg * (min - d) / 2; }
   }
 }
 function updateAI(dt) {
@@ -3483,37 +3594,16 @@ function updateAI(dt) {
   for (const a of ais) {
     if (a.loose) { if (state === 'race' || state === 'finished') aiFree(a, dt); else placeAI(a, 0); continue; }
     if (state === 'race' || state === 'finished') {
-      const idx = ((Math.floor(a.s / world.ds) % S) + S) % S;
-      let vt = 1e9; for (let k = 0; k <= 8; k += 2) vt = Math.min(vt, world.vprof[(idx + k) % S]);
-      vt *= a.skill * Math.sqrt(a.M.gripMul || 1) * 0.76; // 0.76 = ritmo general de los rivales (más bajo = más lentos)
-      if (a.finished) vt *= 0.5;
-      // ¿hay alguien adelante? → lo esquiva o frena
-      let block = null;
-      const others = ais.filter(o => o !== a).map(o => ({ s: o.s, lat: o.lat, v: o.loose ? 0 : o.v }));
-      if (state === 'race') others.push({ s: pProg, lat: car.lat || 0, v: car.speed });
-      for (const o of others) { const gap = o.s - a.s; if (gap > 0 && gap < 14 && Math.abs(o.lat - a.lat) < 2.3 && (!block || gap < block.s - a.s)) block = o; }
-      if (block) {
-        if (a.avoidT <= 0) { a.avoidSide = Math.abs(block.lat) > 1.5 ? -Math.sign(block.lat) : (block.lat > a.lat ? -1 : 1); a.avoidT = 2.5; }
-        if (block.s - a.s < 6 && Math.abs(block.lat - a.lat) < 1.9) vt = Math.min(vt, block.v * 0.97);
-      }
-      a.avoidT -= dt;
-      if (!a.vert.air) { if (a.v < vt) a.v = Math.min(vt, a.v + a.accel * Math.max(0.2, 1 - a.v / a.vtop) * dt); else a.v = Math.max(vt, a.v - 11 * dt); }
-      a.s += a.v * dt;
-      const kA = world.kS[(idx + 10) % S];
-      let tl = -Math.sign(kA) * Math.min(1, Math.abs(kA) * 120) * 2.6 + a.laneBias;
-      if (a.avoidT > 0) tl = a.avoidSide * 2.9;
-      a.lat = lerp(a.lat, clamp(tl, -3.6, 3.6), 1 - Math.exp(-dt * 1.3));
-      if (!a.finished && a.s >= race.laps * L) { a.finished = true; a.finishTime = raceTime; }
-      // error del piloto: entra pasado a una curva y se le va el auto hacia afuera
+      if (!a.phys) { a.phys = true; a.vx = a.vz = 0; a.wr = 0; }
+      aiDrive(a, dt);
+      if (a.loose) continue;
+      if (!a.finished && a.s >= race.laps * L) { a.finished = true; a.finishTime = raceTime + (a.penalty || 0); }
+      // errores del piloto (más seguido en fácil): frena tarde y entra pasado a una curva
       a.mistakeCD -= dt;
-      const kNow = world.kS[idx];
-      if (state === 'race' && !a.finished && a.mistakeCD <= 0 && Math.abs(kNow) > 1 / 70 && a.v > 12 && !a.vert.air && Math.random() < dt * errRate * 6 * (1.1 - a.skill * 0.5)) {
-        a.mistakeCD = 25 + Math.random() * 30;
-        const out = Math.sign(kNow);   // hacia afuera de la curva
-        aiLoose(a, { slide: out * a.v * (0.25 + Math.random() * 0.2), spin: -out * (0.6 + Math.random() * 1.2) });
-        a.vx *= 1.08; a.vz *= 1.08;
-        continue;
+      if (state === 'race' && !a.finished && a.mistakeCD <= 0 && Math.random() < dt * errRate * 3 * (1.2 - a.skill * 0.6)) {
+        a.mistakeCD = 18 + Math.random() * 25; a.lateBrake = 1.2 + Math.random() * 1.2;
       }
+      continue;
     }
     placeAI(a, dt);
   }
@@ -3588,7 +3678,7 @@ const casesAll = () => STAGES.reduce((n, s) => n + casesGot(s.id).length, 0);
 // lugares escondidos: atrás de árboles y piedras, lejos del camino (siempre los mismos en cada mapa)
 function caseSpots(stage) {
   const r = mulberry32(stage.seed * 31 + 7), n = casesIn(stage), spots = [], cand = [];
-  for (const arr of world.trees.values()) for (const o of arr) if (o.kind === 'tree' || o.kind === 'rock') cand.push(o);
+  for (const arr of world.trees.values()) for (const o of arr) { if (o.kind === 'rock') cand.push(o, o, o); else if (o.kind === 'tree') cand.push(o); } // las piedras tapan mejor
   const ok = (x, z) => {
     if (Math.abs(x) > HALFSZ - 40 || Math.abs(z) > HALFSZ - 40) return false;
     const q = roadQuery(x, z); if (q && q.dist < HALF + 18) return false;
@@ -3606,7 +3696,13 @@ function caseSpots(stage) {
   }
   for (let tries = 0; spots.length < n && tries < 4000; tries++) {
     let x, z;
-    if (cand.length && tries < 3000) { const o = cand[Math.floor(r() * cand.length)], a = r() * Math.PI * 2, d = o.r + 0.9 + r() * 0.6; x = o.x + Math.cos(a) * d; z = o.z + Math.sin(a) * d; }
+    if (cand.length && tries < 3000) {
+      // del lado de la piedra/árbol que NO se ve desde el camino
+      const o = cand[Math.floor(r() * cand.length)], q = roadQuery(o.x, o.z);
+      let a = r() * Math.PI * 2;
+      if (q) { const p = world.pts[q.i], sg = Math.sign(q.lat) || 1; a = Math.atan2(p.nz * sg, p.nx * sg) + (r() - 0.5) * 0.9; }
+      const d = o.r + 0.45 + r() * 0.3; x = o.x + Math.cos(a) * d; z = o.z + Math.sin(a) * d;
+    }
     else { const p = world.pts[Math.floor(r() * world.S)], side = r() < 0.5 ? -1 : 1, d = 30 + r() * 150; x = p.x + p.nx * d * side; z = p.z + p.nz * d * side; }
     if (ok(x, z)) spots.push({ x, z });
   }
@@ -3617,19 +3713,21 @@ function buildCases() {
   if (world.caseGroup) { world.group.remove(world.caseGroup); disposeObj(world.caseGroup); }
   const g = new THREE.Group(); world.group.add(g); world.caseGroup = g; world.cases = [];
   const got = casesGot(world.stage.id), spots = caseSpots(world.stage);
-  const leather = MAT({ color: 0x5a3415, roughness: 0.55 }), metal = MAT({ color: 0xd8b25a, metalness: 0.9, roughness: 0.25, emissive: 0x3a2a00, emissiveIntensity: 0.4 });
+  const leather = MAT({ color: 0x4a2c12, roughness: 0.7 }), metal = MAT({ color: 0xb8964a, metalness: 0.8, roughness: 0.4 });
+  const st = world.stage, bc = st.snow ? new THREE.Color(0.86, 0.9, 0.95) : new THREE.Color().setRGB(...(st.grass2 || [0.25, 0.4, 0.18])).multiplyScalar(0.8);
+  const bushM = MAT({ color: bc, roughness: 1, flatShading: true }), bushG = new THREE.IcosahedronGeometry(0.55, 0);
   spots.forEach((s, i) => {
     if (got.includes(i)) return;
     const m = new THREE.Group();
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.44, 0.16), leather); box.castShadow = true; m.add(box);
     const hd = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.02, 6, 12, Math.PI), metal); hd.position.y = 0.22; m.add(hd);
     for (const lx of [-0.2, 0.2]) { const lk = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.17), metal); lk.position.set(lx, 0.15, 0); m.add(lk); }
-    const y = ground(s.x, s.z).y; m.position.set(s.x, y + 0.45, s.z); g.add(m);
-    // rayo de luz dorado (solo se ve cuando estás cerca)
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.6, 9, 12, 1, true).translate(0, 4.5, 0),
-      new THREE.MeshBasicMaterial({ color: 0xffcf4a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-    beam.position.set(s.x, y, s.z); g.add(beam);
-    world.cases.push({ i, m, beam, x: s.x, z: s.z, y, ph: Math.random() * 6 });
+    // acostado en el piso, medio tapado por una mata
+    const y = ground(s.x, s.z).y; m.rotation.set(-Math.PI / 2, 0, (i * 2.4) % 6.28); m.position.set(s.x, y + 0.09, s.z); g.add(m);
+    const bush = new THREE.Group();
+    for (let k = 0; k < 3; k++) { const b = new THREE.Mesh(bushG, bushM), a = i * 1.7 + k * 2.1; b.position.set(Math.cos(a) * 0.35, 0.25, Math.sin(a) * 0.35); b.scale.set(1, 0.75, 1); b.castShadow = true; bush.add(b); }
+    bush.position.set(s.x, y, s.z); g.add(bush);
+    world.cases.push({ i, m, bush, x: s.x, z: s.z, y });
   });
 }
 function updateCases(dt) {
@@ -3637,12 +3735,10 @@ function updateCases(dt) {
   let nearD = 1e9, nearC = null;
   for (const c of world.cases) {
     if (!c.m.parent) continue;
-    c.ph += dt; c.m.rotation.y += dt * 1.6; c.m.position.y = c.y + 0.5 + Math.sin(c.ph * 2) * 0.08;
     const dc = Math.hypot(car.x - c.x, car.z - c.z);
-    c.beam.material.opacity = clamp(1 - dc / 60, 0, 1) * (0.28 + Math.sin(c.ph * 3) * 0.08);
     if (dc < nearD) { nearD = dc; nearC = c; }
     if (Math.hypot(car.x - c.x, car.z - c.z) < 2.6 && (state === 'race' || state === 'finished')) {
-      c.m.parent.remove(c.m); disposeObj(c.m); c.beam.parent.remove(c.beam); disposeObj(c.beam);
+      c.m.parent.remove(c.m); disposeObj(c.m); c.bush.parent.remove(c.bush);
       const id = world.stage.id; profile.cases = profile.cases || {}; (profile.cases[id] = profile.cases[id] || []).push(c.i);
       let bonus = CASE_VAL, msg = `💼 ¡MALETÍN! +${fmtMoney(CASE_VAL)}`;
       if (casesGot(id).length >= casesIn(world.stage)) { bonus += CASE_STAGE_BONUS; msg = `💼 ¡TODOS LOS DE ${world.stage.name.toUpperCase()}! +${fmtMoney(CASE_VAL + CASE_STAGE_BONUS)}`; }
@@ -3652,9 +3748,9 @@ function updateCases(dt) {
       copilot(bonus > CASE_VAL ? '¡Increíble! ¡Encontramos todos!' : '¡Un maletín! ¡Plata!', true);
     }
   }
-  // detector: a menos de 150 m te dice cuánto falta y para qué lado
+  // detector: recién a menos de 35 m te dice cuánto falta y para qué lado
   let det = '';
-  if (nearC && nearD < 150) {
+  if (nearC && nearD < 35) {
     const ang = Math.atan2(nearC.x - car.x, nearC.z - car.z) - car.h, a = Math.atan2(Math.sin(ang), Math.cos(ang));
     const arrow = Math.abs(a) < 0.4 ? '⬆️' : Math.abs(a) > 2.7 ? '⬇️' : a > 0 ? '⬅️' : '➡️';
     det = ` · 📡 ${arrow} ${Math.round(nearD)} m`;
@@ -3781,7 +3877,7 @@ function updateRace(dt) {
   }
   // sentido contrario
   const p = world.pts[car.idx], along = car.vx * p.tx + car.vz * p.tz;
-  wrongTimer = along < -3 ? wrongTimer + dt : 0;
+  wrongTimer = along < -3 && race.mode !== 'libre' ? wrongTimer + dt : 0;   // en el paseo libre podés ir para donde quieras
   if (wrongTimer > 1) setMsg('¡SENTIDO CONTRARIO!', 'small warn'), msgTimer = 0.3;
 }
 
@@ -4852,7 +4948,7 @@ function renderMenu() {
     body.appendChild(chipGroup('Elegí la etapa', STAGES.map((s, i) => {
       const b = getBest(s.id); return { v: i, label: s.name, sub: s.desc, rec: (b.total ? '🏆 ' + fmt(b.total) : 'Sin récord todavía') + ` · 💼 ${casesGot(s.id).length}/${casesIn(s)}` };
     }), cfg.stage, v => { cfg.stage = v; buildWorld(STAGES[v]); placeCar(-6); }));
-    body.appendChild(chipGroup('¿Cuántas vueltas?', [1, 2, 3, 4, 5, 7, 10].map(n => ({ v: n, label: String(n) })), cfg.rules.laps, v => cfg.rules.laps = v));
+    if (mode !== 'libre') body.appendChild(chipGroup('¿Cuántas vueltas?', [1, 2, 3, 4, 5, 7, 10].map(n => ({ v: n, label: String(n) })), cfg.rules.laps, v => cfg.rules.laps = v));
     const mt = medalTimes(STAGES[cfg.stage]);
     if (mt && mode === 'tt') help(`Tiempos para medalla (${cfg.rules.laps} ${cfg.rules.laps > 1 ? 'vueltas' : 'vuelta'}): 🥇 ${fmt(mt.oro)} · 🥈 ${fmt(mt.oro * 1.12)} · 🥉 ${fmt(mt.oro * 1.25)}`);
     body.appendChild(chipGroup('Hora del día', [{ v: 'dia', label: '☀ Día' }, { v: 'tarde', label: '🌅 Atardecer' }, { v: 'noche', label: '🌙 Noche', sub: 'Con faros prendidos' }], cfg.rules.time, v => { cfg.rules.time = v; buildWorld(STAGES[cfg.stage]); placeCar(-6); }));
@@ -5063,6 +5159,7 @@ function renderMenu() {
     body.appendChild(chipGroup('Daño', [{ v: 'off', label: 'Apagado', sub: 'El auto no se rompe (y no pagás arreglos)' }, { v: 'normal', label: 'Normal', sub: 'Se rompe pero siempre llega' },
       { v: 'real', label: 'Realista', sub: 'Doble daño. Si se rompe el motor: ABANDONO' }], cfg.rules.damage, v => cfg.rules.damage = v));
     body.appendChild(chipGroup('Pinchazos', [{ v: true, label: 'Sí', sub: 'Las ruedas se pinchan con golpes, piedras y malos aterrizajes' }, { v: false, label: 'No' }], cfg.rules.punctures, v => cfg.rules.punctures = v));
+    body.appendChild(chipGroup('Frenar afuera de la pista', [{ v: true, label: 'Sí', sub: 'El pasto, la nieve honda y la arena te frenan' }, { v: false, label: 'No', sub: 'Seguís con la misma velocidad (el agua igual frena)' }], cfg.rules.offSlow, v => cfg.rules.offSlow = v));
     body.appendChild(chipGroup('Penalizaciones', [{ v: true, label: 'Activadas', sub: 'Salida en falso +10 s · cortar camino +5 s · volver a la ruta +5 s' }, { v: false, label: 'Desactivadas' }], cfg.rules.penalties, v => cfg.rules.penalties = v));
     body.appendChild(chipGroup('Volver a la ruta (R)', [{ v: true, label: 'Permitido' }, { v: false, label: 'Prohibido', sub: 'Modo difícil: si te quedás trabado, perdiste' }], cfg.rules.resets, v => cfg.rules.resets = v));
     body.appendChild(chipGroup('Copiloto', [{ v: 'voz', label: '🔊 Con voz', sub: 'Te canta las curvas en voz alta' }, { v: 'texto', label: 'Solo texto' }, { v: 'off', label: 'Sin copiloto' }], cfg.rules.copilot, v => cfg.rules.copilot = v));
@@ -5077,6 +5174,7 @@ function renderMenu() {
     }
     body.appendChild(chipGroup('Resolución', [{ v: 0.5, label: '50%' }, { v: 0.75, label: '75%' }, { v: 1, label: '100%' }, { v: 1.25, label: '125%' }], cfg.gfx.res, v => gfx('res', v)));
     body.appendChild(chipGroup('Gráficos ULTRA', [{ v: true, label: '🔥 Sí', sub: 'Pesado: sombritas en los rincones, bordes suaves y todos los autos con el interior completo' }, { v: false, label: 'No' }], cfg.gfx.ultra, v => gfx('ultra', v, true)));
+    body.appendChild(chipGroup('RTX', [{ v: true, label: '💎 Sí', sub: 'Reflejos de verdad: la chapa y los vidrios de tu auto reflejan los árboles, el cielo y los otros autos. Pesado' }, { v: false, label: 'No' }], !!cfg.gfx.rtx, v => gfx('rtx', v)));
     body.appendChild(chipGroup('Sombras', [{ v: 'off', label: 'Apagadas' }, { v: 'baja', label: 'Bajas' }, { v: 'alta', label: 'Altas' }, { v: 'ultra', label: 'Ultra' }], cfg.gfx.shadows, v => gfx('shadows', v, true)));
     body.appendChild(chipGroup('Texturas', [{ v: 'baja', label: 'Bajas', sub: 'Más rápido, sin pasto 3D' }, { v: 'alta', label: 'Altas', sub: 'Con relieve y pasto' }, { v: 'ultra', label: 'Ultra', sub: 'Máximo detalle (más pesado)' }], cfg.gfx.tex, v => gfx('tex', v, true)));
     body.appendChild(chipGroup('Shaders', [{ v: 'simple', label: 'Simples', sub: 'Más rápido' }, { v: 'pbr', label: 'Realistas (PBR)', sub: 'Brillos y metal' }], cfg.gfx.shader, v => gfx('shader', v, true)));
@@ -5085,6 +5183,7 @@ function renderMenu() {
     body.appendChild(chipGroup('Partículas (polvo/humo)', [{ v: 'off', label: 'No' }, { v: 'baja', label: 'Pocas' }, { v: 'alta', label: 'Muchas' }], cfg.gfx.particles, v => gfx('particles', v)));
     body.appendChild(chipGroup('Distancia de visión', [{ v: 'cerca', label: 'Cerca' }, { v: 'media', label: 'Media' }, { v: 'lejos', label: 'Lejos' }], cfg.gfx.draw, v => gfx('draw', v)));
     body.appendChild(chipGroup('Mostrar FPS', onOff, cfg.gfx.fps, v => gfx('fps', v)));
+    body.appendChild(chipGroup('Límite de FPS', [{ v: 0, label: 'Sin límite' }, ...[30, 60, 120, 144, 165, 240, 360, 500, 1000].map(n => ({ v: n, label: String(n) }))], cfg.gfx.fpsCap, v => gfx('fpsCap', v)));
   }
   if (menuTab === 'reglas' || menuTab === 'graficos') $('goInfo').textContent = '';
   $('goBtn').textContent = goLabel; $('goBtn').disabled = !goOk; $('goBtn').style.opacity = goOk ? 1 : 0.5;
@@ -5321,6 +5420,8 @@ let photoMode = false;
 function frame(now) {
   requestAnimationFrame(frame);
   if (photoMode) { last = now; return; }
+  // límite de FPS: si todavía no pasó el tiempo de un cuadro, no dibuja
+  if (cfg.gfx.fpsCap && now - last < 1000 / cfg.gfx.fpsCap - 0.25) return;
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (!paused) {
     readInput();
@@ -5346,6 +5447,7 @@ function frame(now) {
   updateTutorial(dt);
   updateHUD(dt);
   updateAudio();
+  updateRTX();
   if (cfg.gfx.fx) {
     speedPass.uniforms.speed.value = state === 'menu' ? 0 : clamp((car.speed * 3.6 - 80) / 100, 0, 1);
     speedPass.uniforms.dmg.value = cfg.rules.damage === 'off' ? 0 : car.dmg.engine;
@@ -5438,6 +5540,7 @@ window.__rally = { car, input, cfg, get state() { return state; }, get world() {
   roofGap(dbg) { carGroup.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(carBody); if (dbg) { const L = []; carBody.traverse(o => { if (o.isMesh && o.visible) { const bb = new THREE.Box3().setFromObject(o); L.push([+(bb.min.y - ground(car.x, car.z).y).toFixed(2), o.geometry.type, o.position.toArray().map(v => +v.toFixed(2)).join(","), o.material.color ? o.material.color.getHexString() : ""]); } }); return L.sort((a, c) => a[0] - c[0]).slice(0, 8); } return +(b.min.y - ground(car.x, car.z).y).toFixed(3); },
   setCam(m) { camMode = m; },
   switchCar(id) { switchCar(id); },
+  applyGfx() { applyRenderSettings(); },
   sndTest(id) { initAudio(); ENG = ENGINES.find(x => x.id === id); car.rpm = 3000; car.throttle = 1; updateAudio(); return { id: audio.sndId, f: Math.round(audio.o1.frequency.value), wave: (ENG_SND[id] || {}).wave }; },
   teleport(x, z, h) { car.x = x; car.z = z; car.h = h; car.vx = car.vz = car.r = 0; updateCarVisual(0, true); },
   // ¿alguna pieza de adentro se sale por el vidrio o el techo?

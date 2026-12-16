@@ -2146,6 +2146,29 @@ const tireGrip = (type, surf) => { const t = TIRE_GRIP[type] || {}; return t[sur
 // ---- el motor de verdad debajo del capot: cada motor tiene su forma (en línea, bóxer, V, W16, rotativo)
 //      y se ven los turbos (1, 2, 3 o 4), el supercargador Roots arriba o el centrífugo adelante
 const ENG_COLOR = { '14': 0x3c3f46, '16': 0x2b2d33, '20': 0xc8261e, '25': 0x1f4fb0, '22': 0x6b2a8c, 'v6': 0x2a2a2e, '26i6': 0xb01e1e, '30i6': 0x1a1a1c, '13r': 0x2a3a8c, '20r3': 0xd4a017, 'v8': 0x151518, '57': 0xd85a12, '50': 0x1b5e2a, 'v10': 0xa01818, 'v12': 0x7a0f0f, 'w16': 0x111216 };
+// Mete el vano del motor abajo del capot: mide cada pieza contra la chapa de arriba y,
+// si algo sobresale, baja todo un poquito y lo aplasta lo justo para que entre.
+function fitBayUnderHood(B, n0, pivot, SRF) {
+  const ms = B.children.slice(n0); if (!ms.length) return;
+  const bay = new THREE.Group(); B.add(bay); bay.position.y = pivot;
+  for (const m of ms) { B.remove(m); m.position.y -= pivot; bay.add(m); }
+  const box = new THREE.Box3(), items = [];
+  for (const m of ms) {
+    if (!m.geometry) continue;
+    m.updateMatrix(); m.geometry.computeBoundingBox(); box.copy(m.geometry.boundingBox).applyMatrix4(m.matrix);
+    let surf = Infinity;
+    const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2, ex = (box.max.x - box.min.x) * 0.3, ez = Math.min(0.25, (box.max.z - box.min.z) * 0.3);
+    if (box.max.y < 0.06) continue;   // el piso del vano no cuenta
+    for (const x of [cx - ex, cx, cx + ex]) for (const z of [cz - ez, cz, cz + ez]) {
+      const t = SRF.top(x, z); if (t != null) surf = Math.min(surf, t);
+    }
+    if (surf < Infinity) items.push({ top: box.max.y, lim: surf - 0.04 - pivot, z: (box.min.z + box.max.z) / 2, x: (box.min.x + box.max.x) / 2 });
+  }
+  const fit = d => items.reduce((k, it) => it.top > 0.01 && it.top > it.lim + d + 1e-4 ? Math.min(k, (it.lim + d) / it.top) : k, 1);
+    let d = 0; while (d < 0.2 && fit(d) < 0.9) d += 0.02;   // primero bajamos el vano (hasta 20 cm), después aplastamos lo que falte
+  const k = Math.max(0.55, fit(d));
+  bay.position.y = pivot - d; bay.scale.y = k; bay.userData.fit = items;
+}
 function engineBay(o) {
   const { add, B, up, bayY, zc, bl, W, hz1, metal, mats, E, A } = o;
   const H = h => bayY + h - up, P = (x, h, z) => new THREE.Vector3(x, bayY + h, z);
@@ -2290,15 +2313,17 @@ function buildCarInto(t, M, spec, isPlayer, opts = {}) {
     if (hoodGeo && hoodGeo.attributes.position.count) {
       const hinge = new THREE.Group(); hinge.position.set(0, hy, hz0); B.add(hinge);
       const hm = new THREE.Mesh(hoodGeo, mats.body); hm.position.set(0, -hy, -hz0); hm.castShadow = true; hinge.add(hm);
-      parts.hood = hinge; hm.userData = { basePos: hoodGeo.attributes.position.array.slice() }; parts.dents.push(hm);
+      parts.hood = hinge; parts.hoodGeo = hoodGeo; hm.userData = { basePos: hoodGeo.attributes.position.array.slice() }; parts.dents.push(hm);
     }
     if (hoodGeo && hoodGeo.attributes.position.count && (isPlayer || opts.hood)) {
       // ---- el motor (se ve cuando abrís el capot)
       const bayY = hy - 0.42, zc = (hz0 + hz1) / 2, bl = hz1 - hz0;
       const metal = shinyMat({ color: 0x8d9299, metalness: 0.7, roughness: 0.45 }), engC = MAT({ color: 0xc8261e, roughness: 0.35, metalness: 0.3 });
+      const n0 = B.children.length;
       add(new THREE.BoxGeometry(W - 0.3, 0.02, bl - 0.05), mats.dark, 0, bayY - up, zc, 0, false);                       // piso del vano
       for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.02, 0.36, bl - 0.05), mats.dark, sx * (W / 2 - 0.16), bayY + 0.18 - up, zc, 0, false);   // paredes
       engineBay({ add, B, up, bayY, zc, bl, W, hz0, hz1, metal, engC, mats, E: ENG || ENGINES[0], A: ASP || ASPIRS[0] });
+      if (SRF) fitBayUnderHood(B, n0, bayY, SRF);   // que nada traspase el capot (los deportivos tienen el capot bajito)
     }
     bodyM.userData = { basePos: bodyGeo.attributes.position.array.slice(), zf: st.body[0][0], zr: st.body[st.body.length - 1][0], seed: Math.random() * 10 };
     parts.dents.push(bodyM);
@@ -2455,9 +2480,28 @@ function buildCarInto(t, M, spec, isPlayer, opts = {}) {
     if (kit.hood !== 'stock') {
       const h0 = cab[0][0] + 0.08, h1 = st.head[0] - 0.25;
       const p1 = [h1, topYAt(st, h1) + 0.075], p0 = [h0, topYAt(st, h0) + 0.075], hm = [(h0 + h1) / 2, (p0[1] + p1[1]) / 2];
-      if (kit.hood === 'carbono') panel(beam(B, mats.carbon, 0, p0, p1, W - 0.4, 0.02, up));
-      if (kit.hood === 'toma') panel(beam(B, mats.dark, 0, [hm[0] - 0.25, hm[1] + 0.05], [hm[0] + 0.25, hm[1] + 0.03], 0.55, 0.12, up));
-      if (kit.hood === 'ventilado') for (const sx of [-1, 1]) panel(beam(B, mats.dark, sx * 0.42, [hm[0] - 0.2, hm[1]], [hm[0] + 0.2, hm[1] - 0.02], 0.3, 0.03, up));
+      if (BM && parts.hoodGeo) {
+        // capot de Blender: el carbono es una copia del capot apenas por encima (sigue su forma) y la toma / rejillas se apoyan en la chapa
+        const yAt = (x, z) => (SRF && SRF.top(x, z)) ?? (topYAt(st, z) + up);
+        if (kit.hood === 'carbono') {
+          const g = parts.hoodGeo.clone(); g.computeVertexNormals();
+          const P = g.attributes.position, N = g.attributes.normal, uv = new Float32Array(P.count * 2);
+          for (let i = 0; i < P.count; i++) { P.setXYZ(i, P.getX(i) + N.getX(i) * 0.005, P.getY(i) + N.getY(i) * 0.005, P.getZ(i) + N.getZ(i) * 0.005); uv[i * 2] = P.getX(i) * 1.6; uv[i * 2 + 1] = P.getZ(i) * 1.6; }
+          g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+          const cm = new THREE.Mesh(g, mats.carbon); cm.castShadow = true; B.add(cm); panel(cm);
+        }
+        const onHood = (mat, x, zc, len, w, h, lift = 0) => {   // pieza acostada sobre el capot, con la misma inclinación
+          const za = zc + len / 2, zb = zc - len / 2, ya = yAt(x, za), yb = yAt(x, zb);
+          panel(beam(B, mat, x, [zb, yb - up + h / 2 - 0.01 + lift], [za, ya - up + h / 2 - 0.01 + lift], w, h, up));
+        };
+        const zc = (h0 + h1) / 2;
+        if (kit.hood === 'toma') onHood(mats.dark, 0, zc, 0.5, 0.5, 0.1);
+        if (kit.hood === 'ventilado') for (const sx of [-1, 1]) onHood(mats.dark, sx * Math.min(0.42, W * 0.25), zc, 0.4, 0.3, 0.025);
+      } else {
+        if (kit.hood === 'carbono') panel(beam(B, mats.carbon, 0, p0, p1, W - 0.4, 0.02, up));
+        if (kit.hood === 'toma') panel(beam(B, mats.dark, 0, [hm[0] - 0.25, hm[1] + 0.05], [hm[0] + 0.25, hm[1] + 0.03], 0.55, 0.12, up));
+        if (kit.hood === 'ventilado') for (const sx of [-1, 1]) panel(beam(B, mats.dark, sx * 0.42, [hm[0] - 0.2, hm[1]], [hm[0] + 0.2, hm[1] - 0.02], 0.3, 0.03, up));
+      }
     }
     // si el capot se abre, la toma / el carbono / las rejillas van pegados a él
     if (parts.hood) for (const m of B.children.slice(kitStart)) { m.position.sub(parts.hood.position); parts.hood.add(m); if (m.userData.base) m.userData.base.y = m.position.y; }
@@ -2564,7 +2608,7 @@ function buildCarInto(t, M, spec, isPlayer, opts = {}) {
       if (k < 2) for (const sx of [-1, 1]) {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.11), sm); m.position.set(sx * (halfW + 0.016), slots[k][1] + up, slots[k][0]); m.rotation.y = sx * Math.PI / 2; B.add(m);
       } else {
-        const hz = (st.cabin[0][0] + st.head[0]) / 2, hy = topYAt(st, hz) + 0.08 + (kit.hood === 'carbono' ? 0.02 : 0);
+        const hz = (st.cabin[0][0] + st.head[0]) / 2, sy = BM && SRF ? SRF.top(0, hz) : null, hy = sy != null ? sy - up + 0.012 : topYAt(st, hz) + 0.08 + (kit.hood === 'carbono' ? 0.02 : 0);
         const m = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 0.15), sm); m.position.set(0, hy + up, hz); m.rotation.set(-Math.PI / 2, 0, Math.PI / 2); B.add(m);
       }
     });

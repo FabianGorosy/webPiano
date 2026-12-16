@@ -1,5 +1,5 @@
 // Guarda el juego en el dispositivo para poder jugar sin internet.
-const CACHE = 'rally-polvareda-v3';
+const CACHE = 'rally-polvareda-v4';
 const FILES = ['./', './index.html', './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png', './assets/logo.png',
   './vendor/three/three.module.js', './vendor/three/addons/postprocessing/EffectComposer.js', './vendor/three/addons/postprocessing/RenderPass.js',
   './vendor/three/addons/postprocessing/UnrealBloomPass.js', './vendor/three/addons/postprocessing/ShaderPass.js', './vendor/three/addons/postprocessing/OutputPass.js',
@@ -13,5 +13,7 @@ self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Pr
 // primero intenta la versión nueva; si no hay internet, usa la guardada
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
-  e.respondWith(fetch(e.request).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request)));
+  // cache: 'no-cache' = siempre pregunta al servidor si hay versión nueva (si no, el navegador te daba el juego viejo)
+  const same = new URL(e.request.url).origin === location.origin;
+  e.respondWith(fetch(same ? new Request(e.request.url, { cache: 'no-cache' }) : e.request).then(r => { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return r; }).catch(() => caches.match(e.request)));
 });

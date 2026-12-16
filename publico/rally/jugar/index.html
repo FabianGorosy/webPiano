@@ -3280,14 +3280,14 @@ function boxVsCircle(px, pz, rad) {
   return { nx, nz, pen, rx, rz, cu, cv, zone };
 }
 // golpe con rebote y giro: si le pegás con una punta, el auto gira
-function bounceCar(h, otherInvMass = 0, e = 0.25, ovx = 0, ovz = 0) {
+function bounceCar(h, otherInvMass = 0, e = 0.25, ovx = 0, ovz = 0, yawMax = 2.5) {
   const m = CM.mass + ENG.mass, I = m * (carHB.hx * carHB.hx + carHB.hz * carHB.hz) / 3, w = -car.r;
   const vpx = car.vx + w * h.rz - ovx, vpz = car.vz - w * h.rx - ovz;   // velocidad del punto de contacto
   const vn = vpx * h.nx + vpz * h.nz;                                  // > 0: va contra el objeto
   if (vn <= 0) return 0;
   const k = h.rz * h.nx - h.rx * h.nz;
   const J = (1 + e) * vn / (1 / m + k * k / I + otherInvMass);
-  car.vx -= J * h.nx / m; car.vz -= J * h.nz / m; car.r = clamp(car.r + clamp(J * k / I, -2.5, 2.5), -3.5, 3.5);
+  car.vx -= J * h.nx / m; car.vz -= J * h.nz / m; car.r = clamp(car.r + clamp(J * k / I, -yawMax, yawMax), -3.5, 3.5);
   // roce: raspa y pierde un poco de velocidad de costado
   const tx = -h.nz, tz = h.nx, vt = car.vx * tx + car.vz * tz;
   car.vx -= tx * vt * 0.25; car.vz -= tz * vt * 0.25;
@@ -3358,14 +3358,23 @@ function collide() {
   for (const a of ais) {
     if (Math.abs(a.x - car.x) > 9 || Math.abs(a.z - car.z) > 9 || Math.abs(a.y - car.y) > 1.8) continue;
     const as = Math.sin(a.h), ac = Math.cos(a.h), hb = a.hb;
+    // de los 3 círculos usamos solo el que más se mete: un toque es UN golpe (antes sumaba hasta 3 por cuadro y te hacía volar)
+    let h = null;
     for (const k of [-0.66, 0, 0.66]) {
-      const off = hb.cz + k * hb.hz, ax = a.x + as * off, az = a.z + ac * off;
-      const h = boxVsCircle(ax, az, hb.hx); if (!h) continue;
-      car.x -= h.nx * h.pen * 0.6; car.z -= h.nz * h.pen * 0.6;
-      if (a.loose || a.phys) { a.x += h.nx * -h.pen * 0.4; a.z += h.nz * -h.pen * 0.4; }
-      else { const p = world.pts[a.idx]; a.lat = clamp(a.lat - (h.nx * p.nx + h.nz * p.nz) * h.pen * 0.4, -4.5, 4.5); }
-      const m2 = a.M.mass, J = bounceCar(h, 1 / m2, 0.3, a.vx, a.vz);
+      const off = hb.cz + k * hb.hz, hk = boxVsCircle(a.x + as * off, a.z + ac * off, hb.hx);
+      if (hk && (!h || hk.pen > h.pen)) h = hk;
+    }
+    a.hitCD = Math.max(0, (a.hitCD || 0) - 1 / 60);
+    if (h) {
+      car.x -= h.nx * h.pen * 0.5; car.z -= h.nz * h.pen * 0.5;
+      if (a.loose || a.phys) { a.x += h.nx * -h.pen * 0.5; a.z += h.nz * -h.pen * 0.5; }
+      else { const p = world.pts[a.idx]; a.lat = clamp(a.lat - (h.nx * p.nx + h.nz * p.nz) * h.pen * 0.5, -4.5, 4.5); }
+      // qué tan fuerte se acercan: un roce apenas te mueve la cola, un golpe fuerte sí te hace trompear
+      const vrx = car.vx - a.vx, vrz = car.vz - a.vz, close = Math.max(0, vrx * h.nx + vrz * h.nz);
+      const soft = clamp(close / 12, 0, 1);
+      const m2 = a.M.mass, J = a.hitCD > 0 ? 0 : bounceCar(h, 1 / m2, 0.05 + 0.15 * soft, a.vx, a.vz, 0.35 + 1.4 * soft * soft);
       if (J > 0) {
+        a.hitCD = 0.2;
         // el rival recibe el empujón para el otro lado: si es fuerte, pierde el control (y si es de costado y muy fuerte, vuelca)
         const dv = J / m2, side = Math.abs(h.nx * ac - h.nz * as);
         if (dv > 3.2 || (side > 0.6 && dv > 2)) {
@@ -3375,7 +3384,7 @@ function collide() {
         } else if (a.loose || a.phys) { a.vx -= h.nx * dv; a.vz -= h.nz * dv; }
         else a.v = Math.max(0, a.v - (h.nx * as + h.nz * ac) * dv);
         const vrel = J / (CM.mass + ENG.mass);
-        impact(vrel * 1.6, h.zone, h);
+        impact(vrel * 1.3, h.zone, h);
         hitPuncture(vrel, h);
       }
     }

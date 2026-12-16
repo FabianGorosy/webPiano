@@ -1,5 +1,5 @@
 // Guarda el juego en el dispositivo para poder jugar sin internet.
-const CACHE = 'rally-polvareda-v5';
+const CACHE = 'rally-polvareda-v6';
 const FILES = ['./', './index.html', './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png', './assets/logo.png',
   './vendor/three/three.module.js', './vendor/three/addons/postprocessing/EffectComposer.js', './vendor/three/addons/postprocessing/RenderPass.js',
   './vendor/three/addons/postprocessing/UnrealBloomPass.js', './vendor/three/addons/postprocessing/ShaderPass.js', './vendor/three/addons/postprocessing/OutputPass.js',

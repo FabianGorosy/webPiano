@@ -2060,7 +2060,7 @@ function buildCarInto(t, M, spec, isPlayer, opts = {}) {
   if (st.body) {
     // ---- carrocería con forma (guardabarros recortados alrededor de cada rueda)
     const arches = [{ z: M.A, y: wr, r: wr + 0.08 }, { z: -M.B, y: wr, r: wr + 0.08 }];
-    let bodyGeo = profileGeo(st.body, W - 0.14, 0.07, up, arches, st.by, 0.22, true);
+    let bodyGeo = profileGeo(st.body, W - 0.14, 0.07, up, arches, st.by);
     // agujero del habitáculo: entre la base del parabrisas y la base de la luneta
     if (st.cabin) bodyGeo = cutCabinHole(bodyGeo, st.cabin[3][0] + 0.06, st.cabin[0][0] - 0.06, st.cabin[0][1] + up - 0.2);
     liveryUV(bodyGeo);
@@ -2089,7 +2089,7 @@ function buildCarInto(t, M, spec, isPlayer, opts = {}) {
       for (const p of [cab[1], cab[2]]) tube(B, mats.cage, V(p, -cw / 2), V(p, cw / 2), 0.045);
       tube(B, mats.cage, V(cab[2], -cw / 2), V(cab[3], cw / 2), 0.04);
     }
-    if (!st.open) { const cabGeo = profileGeo(cab, cw - 0.08, 0.04, up, null, 0, 0.12, true); B.add(new THREE.Mesh(cabGeo, mats.glass)); }
+    if (!st.open) { const cabGeo = profileGeo(cab, cw - 0.08, 0.04, up); B.add(new THREE.Mesh(cabGeo, mats.glass)); }
     if (!st.open) for (const sx of [-1, 1]) {
       const x = sx * (cw / 2 + 0.005);
       beam(B, mats.paint, x, cab[0], cab[1], 0.07, 0.07, up);                         // pilar A

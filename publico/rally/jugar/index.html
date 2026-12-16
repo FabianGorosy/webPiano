@@ -1574,10 +1574,24 @@ let wheels = [], carParts = null;
 
 /* ---------- ayudantes para armar autos ---------- */
 // silueta de costado -> pieza 3D con bordes redondeados (y guardabarros recortados)
-function profileGeo(pts, depth, bevel, up, arches, by) {
+// rnd = cuánto se redondean las esquinas del perfil (en metros); round = bordes de los costados más redondeados
+function profileGeo(pts, depth, bevel, up, arches, by, rnd = 0, round = false) {
   const sh = new THREE.Shape();
-  sh.moveTo(pts[0][0], pts[0][1] + up);
-  for (let i = 1; i < pts.length; i++) sh.lineTo(pts[i][0], pts[i][1] + up);
+  if (!rnd) { sh.moveTo(pts[0][0], pts[0][1] + up); for (let i = 1; i < pts.length; i++) sh.lineTo(pts[i][0], pts[i][1] + up); }
+  else {
+    // esquinas redondeadas: en cada punto del medio, la línea se corta un poquito antes y dobla con una curva suave
+    const P = pts.map(q => [q[0], q[1] + up]);
+    sh.moveTo(P[0][0], P[0][1]);
+    for (let i = 1; i < P.length - 1; i++) {
+      const [ax, ay] = P[i - 1], [bx, by2] = P[i], [cx, cy] = P[i + 1];
+      const l1 = Math.hypot(bx - ax, by2 - ay), l2 = Math.hypot(cx - bx, cy - by2);
+      const r = Math.min(rnd, l1 * 0.45, l2 * 0.45);
+      if (r < 0.01) { sh.lineTo(bx, by2); continue; }
+      sh.lineTo(bx + (ax - bx) / l1 * r, by2 + (ay - by2) / l1 * r);
+      sh.quadraticCurveTo(bx, by2, bx + (cx - bx) / l2 * r, by2 + (cy - by2) / l2 * r);
+    }
+    sh.lineTo(P[P.length - 1][0], P[P.length - 1][1]);
+  }
   if (arches) {
     const zr = pts[pts.length - 1][0], zf = pts[0][0], yb = by + up;
     sh.lineTo(zr, yb);
@@ -1590,7 +1604,29 @@ function profileGeo(pts, depth, bevel, up, arches, by) {
     }
     sh.lineTo(zf, yb);
   }
-  const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.7, bevelSegments: 2, curveSegments: 12 });
+  // bordes de los costados: con "round" el borde es mucho más grande y curvo (se ve redondeado de frente y de atrás, no como una caja).
+  // El borde agranda el dibujo hacia afuera, así que primero lo achicamos esa misma medida: el auto queda del mismo tamaño.
+  let shape = sh, bs = bevel * 0.7, bt = bevel;
+  if (round) {
+    bs = Math.max(bs, rnd * 0.75); bt = Math.max(bevel, rnd * 0.95);
+    const P = sh.getPoints(12); if (P.length > 2 && P[0].distanceTo(P[P.length - 1]) < 1e-4) P.pop();
+    let area = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; area += a.x * b.y - b.x * a.y; }
+    const sgn = area > 0 ? 1 : -1, Q = [];
+    for (let i = 0; i < P.length; i++) {
+      const a = P[(i - 1 + P.length) % P.length], b = P[i], c = P[(i + 1) % P.length];
+      let e1x = b.x - a.x, e1y = b.y - a.y, e2x = c.x - b.x, e2y = c.y - b.y; const l1 = Math.hypot(e1x, e1y) || 1, l2 = Math.hypot(e2x, e2y) || 1;
+      e1x /= l1; e1y /= l1; e2x /= l2; e2y /= l2;
+      // normal hacia adentro de cada lado, y la del punto es el promedio (con límite en las puntas muy filosas)
+      const n1x = -e1y * sgn, n1y = e1x * sgn, n2x = -e2y * sgn, n2y = e2x * sgn;
+      let nx = n1x + n2x, ny = n1y + n2y; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+      const cosH = Math.max(0.5, nx * n1x + ny * n1y);
+      Q.push(new THREE.Vector2(b.x + nx * bs / cosH, b.y + ny * bs / cosH));
+    }
+    shape = new THREE.Shape(Q);
+  }
+  const dep = Math.max(0.1, depth - 2 * (bt - bevel));
+  const g = new THREE.ExtrudeGeometry(shape, { depth: dep, bevelEnabled: true, bevelThickness: bt, bevelSize: bs, bevelSegments: round ? 6 : 2, curveSegments: 12 });
+  depth = dep;
   g.translate(0, 0, -depth / 2); g.rotateY(-Math.PI / 2);
   return g;
 }
@@ -2024,7 +2060,7 @@ function buildCarInto(t, M, spec, isPlayer, opts = {}) {
   if (st.body) {
     // ---- carrocería con forma (guardabarros recortados alrededor de cada rueda)
     const arches = [{ z: M.A, y: wr, r: wr + 0.08 }, { z: -M.B, y: wr, r: wr + 0.08 }];
-    let bodyGeo = profileGeo(st.body, W - 0.14, 0.07, up, arches, st.by);
+    let bodyGeo = profileGeo(st.body, W - 0.14, 0.07, up, arches, st.by, 0.22, true);
     // agujero del habitáculo: entre la base del parabrisas y la base de la luneta
     if (st.cabin) bodyGeo = cutCabinHole(bodyGeo, st.cabin[3][0] + 0.06, st.cabin[0][0] - 0.06, st.cabin[0][1] + up - 0.2);
     liveryUV(bodyGeo);
@@ -2053,7 +2089,7 @@ function buildCarInto(t, M, spec, isPlayer, opts = {}) {
       for (const p of [cab[1], cab[2]]) tube(B, mats.cage, V(p, -cw / 2), V(p, cw / 2), 0.045);
       tube(B, mats.cage, V(cab[2], -cw / 2), V(cab[3], cw / 2), 0.04);
     }
-    if (!st.open) { const cabGeo = profileGeo(cab, cw - 0.08, 0.04, up); B.add(new THREE.Mesh(cabGeo, mats.glass)); }
+    if (!st.open) { const cabGeo = profileGeo(cab, cw - 0.08, 0.04, up, null, 0, 0.12, true); B.add(new THREE.Mesh(cabGeo, mats.glass)); }
     if (!st.open) for (const sx of [-1, 1]) {
       const x = sx * (cw / 2 + 0.005);
       beam(B, mats.paint, x, cab[0], cab[1], 0.07, 0.07, up);                         // pilar A
@@ -5887,6 +5923,19 @@ window.__rally = { car, input, cfg, get state() { return state; }, get world() {
   switchCar(id) { switchCar(id); },
   get foot() { return foot; },
   get fans() { return fans; }, get crew() { return crew; },
+  // fotos de los autos: mostrar cualquier auto en el garage (sin cambiar el tuyo) y sacar la foto
+  cars() { return CARS.map(c => ({ id: c.id, name: c.name })); },
+  showCar(id) { const keep = cfg.car; cfg.car = id; applyLoadout(); buildCar(); placeCar(-6); cfg.car = keep; applyLoadout(); garagePreview = id !== keep; if (!garagePreview) { buildCar(); placeCar(-6); } return { x: carGroup.position.x, y: carGroup.position.y, z: carGroup.position.z, h: carGroup.rotation.y }; },
+  snap(q = 0.92) { setRenderScene(garageScene); composer.render(); return renderer.domElement.toDataURL('image/jpeg', q); },
+  // foto de 3/4 de frente del auto en la plataforma del garage (ang = desde dónde mira, dist = qué tan lejos)
+  garageShot(id, ang = 0.7, dist = 6.4, q = 0.92) {
+    this.showCar(id); updateGarage(0);
+    carGroup.position.set(0, TURN_Y, 0); carGroup.rotation.set(0, 0, 0); garageScene.userData.turn.rotation.y = 0;
+    for (const w of wheels) { w.pivot.position.y = w.wr; w.pivot.rotation.y = 0.3; }
+    const L = carHB ? Math.max(carHB.hz, 1.6) : 2; const d = dist * L / 2.1;
+    camera.position.set(Math.sin(ang) * d, TURN_Y + 1.5 + L * 0.15, Math.cos(ang) * d); camera.lookAt(0, TURN_Y + 0.55, carHB ? carHB.cz || 0 : 0);
+    garageScene.updateMatrixWorld(); return this.snap(q);
+  },
   applyGfx() { applyRenderSettings(); },
   sndTest(id) { initAudio(); ENG = ENGINES.find(x => x.id === id); car.rpm = 3000; car.throttle = 1; updateAudio(); return { id: audio.sndId, f: Math.round(audio.o1.frequency.value), wave: (ENG_SND[id] || {}).wave }; },
   teleport(x, z, h) { car.x = x; car.z = z; car.h = h; car.vx = car.vz = car.r = 0; updateCarVisual(0, true); },

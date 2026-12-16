@@ -58,6 +58,7 @@
   .btns { display: flex; gap: 14px; flex-wrap: wrap; }
   @media (max-width: 900px) { .btns { justify-content: center; } }
   .btn { position: relative; overflow: hidden; display: flex; align-items: center; gap: 13px; padding: 15px 22px; border-radius: 15px; text-decoration: none; font-weight: 900; font-size: 17px; min-width: 250px; transition: transform .15s, box-shadow .2s; }
+  .nota-win { max-width: 640px; margin: 14px 0 0; padding: 10px 14px; border-left: 3px solid #ff7a1a; background: rgba(255,122,26,.08); border-radius: 8px; font-size: 13px; line-height: 1.5; opacity: .92; }
   .btn i { font-style: normal; font-size: 32px; } .btn small { display: block; font-weight: 600; font-size: 12px; opacity: .8; }
   .btn::after { content: ""; position: absolute; top: 0; left: -60%; width: 40%; height: 100%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.45), transparent); transform: skewX(-20deg); animation: brillo 3.2s infinite; }
   @keyframes brillo { 0%, 60% { left: -60%; } 100% { left: 130%; } }
@@ -155,12 +156,13 @@
   <div class="rev">
     <div class="live"><i></i>VERSIÓN 1.0 · YA DISPONIBLE</div>
     <h1><span class="neon flick">RALLY</span><span class="p">POLVAREDA</span></h1>
-    <p class="sub">Rally en 3D con <b>16 autos</b>, <b>11 mapas</b>, copas, garage para tunear, daños de verdad, saltos, noche con farolas y un copiloto que te canta las curvas.</p>
+    <p class="sub">Rally en 3D con <b>23 autos</b>, <b>11 mapas</b>, copas, garage para tunear, daños de verdad, saltos, noche con farolas y un copiloto que te canta las curvas.</p>
     <div class="btns">
-      <a class="btn pc" href="Rally-Polvareda-Instalador.exe" download><i>💻</i><span>Descargar para PC<small>Windows · instalador .exe · 116 MB</small></span></a>
-      <a class="btn apk" href="Rally-Polvareda.apk" download><i>📱</i><span>Descargar para Android<small>APK · 1,5 MB · anda sin internet</small></span></a>
+      <a class="btn pc" href="Rally-Polvareda-Instalador.exe" download><i>💻</i><span>Descargar para PC<small>Windows · instalador .exe · 124 MB</small></span></a>
+      <a class="btn apk" href="Rally-Polvareda.apk" download><i>📱</i><span>Descargar para Android<small>APK · 13 MB · anda sin internet</small></span></a>
       <a class="btn web" href="jugar/"><i>🎮</i><span>Jugar ahora<small>en el navegador</small></span></a>
     </div>
+    <p class="nota-win">🛡️ Si Windows dice <b>«Windows protegió tu PC»</b>, no te asustes: aparece porque el juego no tiene una firma paga de Microsoft, no porque tenga virus. Tocá <b>Más información → Ejecutar de todas formas</b>.</p>
     <div class="ver">🇦🇷 Hecho en Argentina · gratis · sin publicidad</div>
     <div id="lan"></div>
   </div>

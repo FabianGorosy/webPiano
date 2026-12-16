@@ -25,6 +25,8 @@ fs.mkdirSync(path.join(J, 'assets'), { recursive: true });
 for (const f of ['icon-192.png', 'icon-512.png', 'logo.png']) fs.copyFileSync(path.join(RALLY, 'assets', f), path.join(J, 'assets', f));
 // modelos 3D de decorado (Kenney, CC0)
 fs.cpSync(path.join(RALLY, 'assets', 'kenney'), path.join(J, 'assets', 'kenney'), { recursive: true });
+// carrocerías hechas en Blender
+fs.cpSync(path.join(RALLY, 'assets', 'modelos'), path.join(J, 'assets', 'modelos'), { recursive: true });
 
 let total = 0; const sumar = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) sumar(p); else total += fs.statSync(p).size; } };
 sumar(DST);

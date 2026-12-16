@@ -2646,6 +2646,16 @@ function physicsStep(dt) {
   car.r += torque / IZ * dt;
   if (speed < 0.5) car.r *= 0.9;
   car.h -= car.r * dt;
+  // derrape de verdad: mientras la cola va suelta y acelerás, el auto sigue la curva (no se va derecho de costado).
+  // La dirección en la que viaja gira junto con el auto, sin perder velocidad. En un trompo (muy cruzado) no ayuda
+  if (!car.air && !car.flip && !car.upside && speed > 7 && Math.abs(vLatR) > 1.5) {
+    const vAng = Math.atan2(car.vx, car.vz), beta = Math.abs(angDiff(car.h, vAng));
+    if (beta < 1.3) {
+      const k = (0.35 + 0.45 * thr) * (sf.dirt ? 1 : 0.85) * clamp(1.3 - beta, 0, 1) / 1;
+      const a = vAng - car.r * dt * k, sp = Math.hypot(car.vx, car.vz);
+      car.vx = Math.sin(a) * sp; car.vz = Math.cos(a) * sp;
+    }
+  }
   car.x += car.vx * dt; car.z += car.vz * dt;
   car.axLong = lerp(car.axLong, Flong / mass, 0.02);
   car.latAcc = lerp(car.latAcc, Flat / mass, 0.02);
